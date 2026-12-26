@@ -50,7 +50,7 @@ pub struct Config {
     pub language: String,
     /// Catalogue id of the chosen model.
     pub model: String,
-    /// Where GGUF models are, shared with `kwispr-models.py`.
+    /// Where GGUF models are.
     pub models_directory: PathBuf,
     /// The `kwispr-engine` program; empty is the one beside this binary.
     pub engine: PathBuf,

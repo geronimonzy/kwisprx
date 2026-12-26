@@ -8,8 +8,8 @@
 /// Upper bound of guesses per word.
 const LIMIT: usize = 48;
 
-/// A Bloom filter of the Russian words people ordinarily write, built by
-/// `scripts/common-words-filter.py`. Guesses found in it are dropped; a false
+/// A Bloom filter of the Russian words people ordinarily write (see
+/// `common-words.NOTICE`). Guesses found in it are dropped; a false
 /// positive (about 1%) only loses a guess.
 const COMMON_WORDS: &[u8] = include_bytes!("common-words.bloom");
 
