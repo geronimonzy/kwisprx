@@ -25,12 +25,14 @@ live_build() { # SOURCE BACKEND(podman|host)
     target=$(live_cache)/realtime
     CARGO_TARGET_DIR="$target" cargo build --release --locked --manifest-path "$manifest"
     # Separately, so that the app itself is built without the native libraries.
-    CARGO_TARGET_DIR="$target" cargo build --release --locked --manifest-path "$manifest" \
-      -p speech-core --features vulkan --bin kwispr-engine
+    "$1/realtime/scripts/fetch-engine.sh" "$(live_cache)/engine"
+    TRANSCRIBE_DIR=$(live_cache)/engine CARGO_TARGET_DIR="$target" \
+      cargo build --release --locked --manifest-path "$manifest" \
+      -p speech-core --features transcribe-cpp --bin kwispr-engine
   else
     "$1/realtime/build-in-podman.sh" build --release --locked
     # Separately, so that the app itself is built without the native libraries.
-    "$1/realtime/build-in-podman.sh" build --release --locked -p speech-core --features vulkan --bin kwispr-engine
+    "$1/realtime/build-in-podman.sh" build --release --locked -p speech-core --features transcribe-cpp --bin kwispr-engine
   fi
 }
 
@@ -65,7 +67,7 @@ live_running() { # DEST
 # the cuda component and everything else in DEST are left alone.
 live_place() { # SOURCE RELEASE_DIR ONNXRUNTIME_LIBRARY DEST SHARE
   local source=$1 release=$2 onnx=$3 dest=$4 share=$5 assets entry
-  [[ -x $release/kwispr-live && -x $release/kwispr-engine && -f $release/engine-lib/libtranscribe.so.0.6 && -f $onnx ]] || {
+  [[ -x $release/kwispr-live && -x $release/kwispr-engine && -f $release/engine-lib/libtranscribe.so && -f $onnx ]] || {
     echo "Kwispr Live build output is incomplete in $release" >&2
     return 1
   }

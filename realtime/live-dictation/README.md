@@ -66,8 +66,7 @@ kwispr-live [--full-speed] [--model ID] --wav file.wav...   # 16 kHz mono PCM16
   `%LOCALAPPDATA%\kwispr\models` (GGUF models); settings are in `%APPDATA%\kwispr\live.toml`.
 - Recording uses WASAPI, the key a keyboard hook, and pasting `SendInput` with `Ctrl+V` by default.
   None of `parec`, `pactl` and `ydotool` is needed.
-- The engine uses graphics cards only if it was built with the Vulkan SDK. GigaAM-v4 on an NVIDIA card
-  is Linux only.
+- GigaAM-v4 on an NVIDIA card is Linux only; there it stays on the processor.
 - To remove it: quit it from the tray, then delete `%LOCALAPPDATA%\kwispr-live`, the models folder,
   `live.toml` and the "Kwispr Live" shortcut in the Start menu; turn off "Start at sign-in" first.
 
@@ -481,11 +480,15 @@ are read to offer taking them over. The settings of the API are the `[remote]` t
 ```bash
 cd realtime
 ./build-in-podman.sh                                   # release build of the app
-./build-in-podman.sh build --release -p speech-core --features vulkan --bin kwispr-engine
+./build-in-podman.sh build --release -p speech-core --features transcribe-cpp --bin kwispr-engine
 ./build-in-podman.sh test --release --features speech-core/transcribe-cpp
 ./build-in-podman.sh fmt --check
 ./build-in-podman.sh clippy --release --all-targets --features speech-core/transcribe-cpp -- -D warnings
 ```
+
+The speech engine is not compiled: `scripts/fetch-engine.sh` downloads the official build of
+transcribe.cpp, checks its SHA-256, and cargo links to it through `TRANSCRIBE_DIR`. Without that
+variable cargo builds it from source, which needs CMake.
 
 The cache is `~/.cache/kwispr-rt-gpui`; `IMAGE=` reuses an existing Arch image with Rust and
 the packages from `Containerfile`; `JOBS=` defaults to 10. Versions are pinned in

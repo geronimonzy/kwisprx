@@ -5,9 +5,8 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\setup-dev.ps1 [-Package ZIP] [-Model DIR] [-OrtZip FILE]
 #
-# Needs rustup (`rustup toolchain install 1.100.1`) and Visual Studio or its build tools with C++ and
-# CMake. With the Vulkan SDK (VULKAN_SDK is set) the engine can use graphics cards, else only the
-# processor. The programs contain the path of cargo's folder: before -Package for others, set
+# Needs rustup (`rustup toolchain install 1.100.1`) and Visual Studio or its build tools with C++.
+# The speech engine is downloaded ready-built. The programs contain the path of cargo's folder: before -Package for others, set
 # CARGO_HOME to one without your user name and use a new CARGO_TARGET_DIR. -Model takes a GigaAM-v4 folder made by export-gigaam.py. Quit the app first if it runs.
 param([string]$Package, [string]$Model, [string]$OrtZip)
 $ErrorActionPreference = 'Stop'
@@ -42,18 +41,20 @@ if ($Model) {
 $studio = $null
 $where = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 if (Test-Path $where) { $studio = & $where -latest -products * -property installationPath }
-$cmake = "$studio\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
-if (-not (Get-Command cmake -ErrorAction SilentlyContinue) -and (Test-Path $cmake)) {
-    $env:PATH = "$cmake;$env:PATH"
-}
-$engine = if ($env:VULKAN_SDK) { 'vulkan' } else { 'transcribe-cpp' }
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$root\target" }
+$engine = "$target\ready-engine"
+& "$PSScriptRoot\fetch-engine.ps1" $engine
 
 Push-Location "$root\live-dictation"
 try {
     Build
     # Separately, so that the app itself is built without the native libraries.
-    Build -p speech-core --features $engine --bin kwispr-engine
-} finally { Pop-Location }
+    $env:TRANSCRIBE_DIR = $engine
+    Build -p speech-core --features transcribe-cpp --bin kwispr-engine
+} finally {
+    $env:TRANSCRIBE_DIR = $null
+    Pop-Location
+}
 
 $temporary = Join-Path $env:TEMP "kwispr-live-$PID"
 $stage = "$temporary\kwispr-live"
@@ -68,7 +69,6 @@ try {
     Check $OrtZip $ortSum
     Expand-Archive $OrtZip $temporary
 
-    $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$root\target" }
     Copy-Item "$target\release\kwispr-live.exe", "$target\release\kwispr-engine.exe",
         "$temporary\$ort\lib\onnxruntime.dll" "$stage\bin"
     Copy-Item "$target\release\engine-lib\*.dll" "$stage\lib\engine"
