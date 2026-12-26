@@ -190,10 +190,15 @@ fn url_only(port: u16) -> Wanted<'static> {
     wanted(true, port, false, None)
 }
 
-/// A port that was free a moment ago.
+/// A free port that no other test is given. It is below the ones systems hand out
+/// themselves, so nothing takes it before the test does.
 fn free() -> u16 {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    listener.local_addr().unwrap().port()
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let first = 20_000 + std::process::id() as usize % 100 * 100;
+    (0..100)
+        .map(|_| (first + NEXT.fetch_add(1, Ordering::SeqCst)) as u16)
+        .find(|&port| TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).is_ok())
+        .unwrap()
 }
 
 fn answers_tcp(port: u16) -> bool {
