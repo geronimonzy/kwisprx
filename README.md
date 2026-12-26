@@ -35,10 +35,9 @@ about 11 s for each phrase where the other two needed less than one.
 Download `kwispr-live-windows-x64.zip` from the
 [releases](https://github.com/geronimonzy/kwisprx/releases), unpack it anywhere and run
 `kwispr-live\bin\kwispr-live.exe`. It is not signed, so Windows may warn about an unknown publisher.
-Models run on the processor in this build.
 
 To build it yourself, you need [rustup](https://rustup.rs) and Visual Studio or its
-build tools with C++ and CMake:
+build tools with C++:
 
 ```powershell
 rustup toolchain install 1.100.1
@@ -46,9 +45,9 @@ powershell -ExecutionPolicy Bypass -File realtime\scripts\setup-dev.ps1
 ```
 
 It installs into `%LOCALAPPDATA%\kwispr-live` and adds "Kwispr Live" to the Start menu. Settings are in
-`%APPDATA%\kwispr\live.toml`. With the [Vulkan SDK](https://vulkan.lunarg.com) installed, models can
-run on a graphics card; without it they run on the processor. `-Package FILE.zip` writes a
-folder that runs on another computer instead of installing.
+`%APPDATA%\kwispr\live.toml`. Models run on a graphics card if there is one: the speech engine,
+[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), is downloaded ready-built with a
+pinned checksum. `-Package FILE.zip` writes a folder that runs on another computer instead of installing.
 
 ### Linux
 
