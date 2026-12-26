@@ -131,6 +131,9 @@ pub fn loader(engine: Engine, ort_library: std::path::PathBuf) -> Loader {
         let started = Instant::now();
         let loaded: Loaded = match &spec.source {
             Source::Silent => Ok(Box::new(Silent) as Session),
+            Source::Live(server) => {
+                Ok(Box::new(crate::live::LiveSession::new(server.clone())) as Session)
+            }
             Source::Gguf(request) => RemoteSession::load(&engine, request).map(|session| {
                 if let Some(device) = &session.device {
                     log::info!("{} runs on {}", spec.id, device.encode());

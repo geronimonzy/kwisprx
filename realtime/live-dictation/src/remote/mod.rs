@@ -12,7 +12,7 @@ pub mod tests;
 
 use std::{
     io::Write as _,
-    net::IpAddr,
+    net::{IpAddr, SocketAddr, ToSocketAddrs as _},
     process::Stdio,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::{Duration, Instant},
@@ -50,6 +50,8 @@ pub struct Remote {
     pub enabled: bool,
     /// When the API fails, dictation is recognized on this computer instead.
     pub fallback: bool,
+    /// The server is Kwispr Live: text comes while the key is held.
+    pub live: bool,
     pub kind: Kind,
     pub url: String,
     pub model: String,
@@ -79,6 +81,7 @@ impl Default for Remote {
         Self {
             enabled: false,
             fallback: false,
+            live: false,
             kind: Kind::default(),
             url: DEFAULT_URL.into(),
             model: "whisper-1".into(),
@@ -127,6 +130,8 @@ pub enum Error {
 pub enum Address {
     Invalid,
     Insecure,
+    /// A name of Tailscale that leads nowhere, or not into Tailscale.
+    Unknown,
 }
 
 impl std::fmt::Display for Error {
@@ -143,6 +148,14 @@ impl std::fmt::Display for Error {
                 trf!(
                     "https is required: http works only for this computer and the local network",
                     "нужен https: по http только этот компьютер и локальная сеть"
+                )
+            ),
+            Self::Address(Address::Unknown) => write!(
+                f,
+                "{}",
+                trf!(
+                    "Tailscale does not know this computer name; is Tailscale on?",
+                    "Tailscale не знает такого имени компьютера; включён ли он?"
                 )
             ),
             Self::Status(code @ (401 | 403)) => write!(
@@ -223,12 +236,14 @@ pub struct Target {
     pub host: String,
     /// The server is on this computer.
     pub this_computer: bool,
-    secure: bool,
+    pub secure: bool,
+    /// A name to be looked up in Tailscale before anything is sent.
+    named: bool,
 }
 
-/// https anywhere; http only to this computer and private addresses.
+/// https anywhere; http only to this computer, private addresses and names of Tailscale.
 pub fn target(url: &str) -> Result<Target, Address> {
-    let uri: ureq::http::Uri = url.parse().map_err(|_| Address::Invalid)?;
+    let uri: ureq::http::Uri = completed(url).parse().map_err(|_| Address::Invalid)?;
     let secure = match uri.scheme_str() {
         Some("https") => true,
         Some("http") => false,
@@ -255,14 +270,60 @@ pub fn target(url: &str) -> Result<Target, Address> {
         }
         IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local(),
     });
-    if !secure && !this_computer && !private {
+    // `ally` or `ally.tail1234.ts.net`.
+    let named = !secure && !this_computer && ip.is_none() && {
+        let bare = bare.to_ascii_lowercase();
+        !bare.contains('.') || bare.ends_with(".ts.net")
+    };
+    if !secure && !this_computer && !private && !named {
         return Err(Address::Insecure);
     }
     Ok(Target {
         host: authority.to_owned(),
         this_computer,
         secure,
+        named,
     })
+}
+
+/// The address behind an `http` URL. A name must lead into Tailscale: elsewhere the key and
+/// the recording would travel in plain text to whoever answers to that name.
+pub fn address(url: &str) -> Result<SocketAddr, Error> {
+    let found = target(url).map_err(Error::Address)?;
+    let port = match found.host.rsplit_once(':') {
+        Some((_, port)) if !port.ends_with(']') => {
+            port.parse().map_err(|_| Error::Address(Address::Invalid))?
+        }
+        _ => 80,
+    };
+    let uri: ureq::http::Uri =
+        (completed(url).parse()).map_err(|_| Error::Address(Address::Invalid))?;
+    let host = uri.host().unwrap_or_default();
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let unknown = Error::Address(Address::Unknown);
+    (host, port)
+        .to_socket_addrs()
+        .map_err(|_| unknown.clone())?
+        .find(|a| !found.named || crate::lan::in_tailscale(a.ip()))
+        .ok_or(unknown)
+}
+
+/// What a user may leave out: `ally:19660` is the server of Kwispr Live there.
+pub fn completed(url: &str) -> String {
+    if url.is_empty() {
+        return String::new();
+    }
+    let mut url = if url.contains("://") {
+        url.to_owned()
+    } else {
+        format!("http://{url}")
+    };
+    let (_, rest) = url.split_once("://").expect("it is there");
+    if let "" | "/" = rest.trim_start_matches(|c| c != '/') {
+        url.truncate(url.trim_end_matches('/').len());
+        url += "/v1/audio/transcriptions";
+    }
+    url
 }
 
 /// Mono 16 kHz PCM16, as `kwispr.sh` records.
@@ -332,7 +393,8 @@ impl Remote {
     /// Whether an empty answer means silence and not a failure.
     fn empty_is_silence(&self) -> bool {
         match self.kind {
-            Kind::OpenaiTranscriptions => self.is_local_stt(),
+            // Kwispr Live says so when nothing was said.
+            Kind::OpenaiTranscriptions => self.live || self.is_local_stt(),
             Kind::OpenrouterChat => self.allow_empty,
         }
     }
@@ -445,7 +507,12 @@ impl Remote {
             config = config.proxy(None);
         }
         let agent: ureq::Agent = config.build().into();
-        let mut request = agent.post(&self.url).header("Content-Type", kind);
+        // A looked-up name is replaced by its address, so that it is not looked up again.
+        let mut url = completed(&self.url);
+        if target.named {
+            url = url.replacen(&target.host, &address(&self.url)?.to_string(), 1);
+        }
+        let mut request = agent.post(&url).header("Content-Type", kind);
         if !self.api_key.is_empty() && self.api_key != "sk-REPLACE_ME" {
             request = request.header("Authorization", format!("Bearer {}", self.api_key));
         }

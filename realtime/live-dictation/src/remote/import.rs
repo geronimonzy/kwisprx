@@ -105,6 +105,7 @@ pub fn parse(text: &str) -> Option<Remote> {
     Some(Remote {
         enabled: false,
         fallback: false,
+        live: false,
         kind,
         url: get("KWISPR_API_URL").unwrap_or_else(|| DEFAULT_URL.into()),
         model: get("KWISPR_MODEL").unwrap_or_else(|| "whisper-1".into()),

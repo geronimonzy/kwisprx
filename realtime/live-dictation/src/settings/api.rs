@@ -602,6 +602,49 @@ impl Settings {
         )
     }
 
+    fn live_card(&mut self, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
+        let remote = &self.state.config.remote;
+        let on = remote.live;
+        let secure = remote::target(&remote.url).is_ok_and(|target| target.secure);
+        let detail = if on && secure {
+            tr(
+                "Works with an http address in your own network, such as Tailscale. This address is https, so the text comes after the release.",
+                "Работает с адресом http в своей сети, например Tailscale. Здесь https, поэтому текст придёт после отпускания.",
+            )
+        } else if on && remote.fallback {
+            tr(
+                "A local model that stands in for the server shows the text instead, if there is one.",
+                "Если есть локальная модель на замену серверу, текст показывает она.",
+            )
+        } else {
+            tr(
+                "For your own server: Kwispr Live on another computer, started with “kwispr-live serve”.",
+                "Для своего сервера: Kwispr Live на другом компьютере, запущенный командой «kwispr-live serve».",
+            )
+        };
+        let switch = self.switch("api-live", on, colors, cx, Event::LiveText);
+        card(colors).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(
+                            "Show the text while you speak",
+                            "Показывать текст во время речи",
+                        )))
+                        .child(caption(colors.muted, detail)),
+                )
+                .child(switch),
+        )
+    }
+
     pub(super) fn api_page(&mut self, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
         let back = self.back_button(colors, cx);
         let header = page_header(back, tr("Through an API", "Через API"));
@@ -614,6 +657,10 @@ impl Settings {
             .child(self.privacy_card(colors, cx))
             .children(self.kwispr_card(colors, cx))
             .child(self.server_card(colors, cx))
+            .when(
+                self.state.config.remote.kind == Kind::OpenaiTranscriptions,
+                |d| d.child(self.live_card(colors, cx)),
+            )
             .child(self.fallback_card(colors, cx));
         div()
             .size_full()

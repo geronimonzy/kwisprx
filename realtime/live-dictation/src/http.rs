@@ -30,7 +30,7 @@ use uds_windows::{UnixListener, UnixStream};
 use serde_json::json;
 
 use crate::{
-    instance, lan,
+    instance, lan, live,
     service::{self, Service, audio},
 };
 
@@ -41,6 +41,8 @@ const CONNECTIONS: usize = 16;
 const KEPT_FOR_LOCAL: usize = 4;
 /// How much of a refused request is read before the connection is closed.
 const REFUSED: usize = 64 << 10;
+/// Sound flows all the time while a key is held.
+const LIVE_STALL: Duration = Duration::from_secs(15);
 /// For one read or write, and for receiving a whole request.
 const STALL: Duration = Duration::from_secs(10);
 const RECEIVE: Duration = Duration::from_secs(60);
@@ -87,24 +89,37 @@ stream!(UnixStream, |_: &UnixStream| None);
 enum Source {
     /// Over TCP to this port: a web page can get there too. With a key, other computers
     /// are listened to.
-    Port(u16, Option<Arc<str>>),
+    Port(u16, Option<Arc<str>>, Reach),
     /// Over the private socket: only the user's own programs.
     Socket,
 }
+
+/// Which other computers are listened to when there is a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    Network,
+    Tailscale,
+}
+
+/// How long closing waits for the thread that accepts connections.
+const CLOSING: Duration = Duration::from_secs(3);
+
+/// An open connection, held until the listener has seen it.
+type Visit = Box<dyn std::any::Any>;
 
 /// The thread that accepts connections; dropped, it closes the listener.
 struct Listening {
     stopping: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     /// Connects once, so that the waiting thread looks at `stopping`.
-    wake: Box<dyn Fn() -> bool + Send>,
+    wake: Box<dyn Fn() -> Option<Visit> + Send>,
 }
 
 impl Listening {
     fn start<S: Stream>(
         name: &str,
         accept: impl FnMut() -> io::Result<S> + Send + 'static,
-        wake: impl Fn() -> bool + Send + 'static,
+        wake: impl Fn() -> Option<Visit> + Send + 'static,
         service: Service,
         source: Source,
     ) -> io::Result<Self> {
@@ -124,10 +139,24 @@ impl Listening {
 impl Drop for Listening {
     fn drop(&mut self) {
         self.stopping.store(true, Ordering::SeqCst);
-        if (self.wake)()
-            && let Some(thread) = self.thread.take()
-        {
-            let _ = thread.join();
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        // One wake-up may get lost, and the window waits for this: ask again, not forever.
+        let started = Instant::now();
+        while let Some(_visit) = (self.wake)() {
+            let asked = Instant::now();
+            while !thread.is_finished() && asked.elapsed() < Duration::from_millis(250) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            if thread.is_finished() {
+                let _ = thread.join();
+                return;
+            }
+            if started.elapsed() > CLOSING {
+                log::warn!("a listener did not close in time");
+                return;
+            }
         }
     }
 }
@@ -143,6 +172,15 @@ pub struct Server {
 impl Server {
     /// On this computer only, or with `key` on the network too.
     pub fn start(port: u16, key: Option<&str>, service: Service) -> io::Result<Self> {
+        Self::reaching(port, key, Reach::Network, service)
+    }
+
+    pub fn reaching(
+        port: u16,
+        key: Option<&str>,
+        reach: Reach,
+        service: Service,
+    ) -> io::Result<Self> {
         let key: Option<Arc<str>> = key.filter(|k| !k.is_empty()).map(Into::into);
         let listener = TcpListener::bind((bind_address(key.is_some()), port))?;
         let port = listener.local_addr()?.port();
@@ -150,9 +188,12 @@ impl Server {
         let listening = Listening::start(
             "http",
             move || listener.accept().map(|(stream, _)| stream),
-            move || TcpStream::connect_timeout(&address, Duration::from_secs(1)).is_ok(),
+            move || {
+                let visit = TcpStream::connect_timeout(&address, Duration::from_secs(1));
+                visit.ok().map(|v| Box::new(v) as Visit)
+            },
             service,
-            Source::Port(port, key.clone()),
+            Source::Port(port, key.clone(), reach),
         )?;
         Ok(Self {
             port,
@@ -196,7 +237,7 @@ impl Private {
         let listening = Listening::start(
             "mcp-socket",
             move || listener.accept().map(|(stream, _)| stream),
-            move || UnixStream::connect(&target).is_ok(),
+            move || (UnixStream::connect(&target).ok()).map(|v| Box::new(v) as Visit),
             service,
             Source::Socket,
         )?;
@@ -500,6 +541,7 @@ fn refused(error_: &service::Error) -> Response {
         Busy => (429, "queue_full"),
         UnknownModel(_) | NotInstalled(_) => (404, "model_not_found"),
         NoModel => (503, "no_model"),
+        NotLive(_) => (409, "not_live"),
         Language(_) => (400, "unsupported_language"),
         Load(_) => (503, "model_not_loaded"),
         Recognition => (500, "recognition_failed"),
@@ -508,9 +550,15 @@ fn refused(error_: &service::Error) -> Response {
     error(status, code, error_)
 }
 
+/// Not an answer: the connection has been used for something else and is done.
+const SWITCHED: u16 = 101;
+
 fn serve(mut stream: impl Stream, service: &Service, source: Source) {
     stream.limit(STALL, Some(STALL));
     let response = handle(&mut stream, service, source).unwrap_or_else(|response| response);
+    if response.status == SWITCHED {
+        return;
+    }
     let reason = match response.status {
         200 => "OK",
         400 => "Bad Request",
@@ -518,6 +566,7 @@ fn serve(mut stream: impl Stream, service: &Service, source: Source) {
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
         411 => "Length Required",
         413 => "Content Too Large",
         429 => "Too Many Requests",
@@ -685,7 +734,10 @@ fn handle(
     let stranger = ends.is_some_and(|(peer, _)| !peer.is_loopback());
     let (head, body) = head(stream, started + if stranger { STALL } else { RECEIVE })?;
     let deadline = started + RECEIVE;
-    if let (Source::Port(port, key), Some(ends)) = (&source, ends) {
+    if let (Source::Port(port, key, reach), Some(ends)) = (&source, ends) {
+        if *reach == Reach::Tailscale && !ends.0.is_loopback() && !lan::in_tailscale(ends.0) {
+            return Err(error(403, "forbidden", "only Tailscale is listened to"));
+        }
         check_source(&head, *port, key.as_deref(), ends)?;
     }
     let allowed = |method: &str| {
@@ -713,7 +765,69 @@ fn handle(
             allowed("POST")?;
             transcriptions(stream, service, &head, body, deadline)
         }
+        "/v1/live" => {
+            allowed("GET")?;
+            live_text(stream, service, &head)
+        }
         _ => Err(error(404, "not_found", "no such path")),
+    }
+}
+
+/// Text while the sound arrives; see [`crate::live`].
+fn live_text(
+    stream: &mut impl Stream,
+    service: &Service,
+    head: &Head,
+) -> Result<Response, Response> {
+    use speech_core::wire;
+    if !(head.get("upgrade")).is_some_and(|u| u.eq_ignore_ascii_case(live::PROTOCOL)) {
+        return Err(bad(format!("send `Upgrade: {}`", live::PROTOCOL)));
+    }
+    let mut dictation = service
+        .live(head.get("x-kwispr-model"), head.get("x-kwispr-language"))
+        .map_err(|e| refused(&e))?;
+    let done = Response {
+        status: SWITCHED,
+        ..answer(json!({}))
+    };
+    let welcome = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: {}\r\n\r\n",
+        live::PROTOCOL
+    );
+    if stream.write_all(welcome.as_bytes()).is_err() {
+        return Ok(done);
+    }
+    stream.limit(LIVE_STALL, Some(STALL));
+    // Ends with the text, or when the other side is gone.
+    while let Ok((kind, payload)) = wire::read_up_to(stream, live::FRAME) {
+        match kind {
+            wire::PUSH => {
+                if !reply(stream, dictation.push(wire::decode_samples(&payload))) {
+                    break;
+                }
+            }
+            wire::FINISH => {
+                reply(stream, dictation.finish());
+                break;
+            }
+            _ => break,
+        }
+    }
+    Ok(done)
+}
+
+/// Whether the dictation can go on.
+fn reply(
+    stream: &mut impl Stream,
+    events: Result<Vec<speech_core::Event>, service::Error>,
+) -> bool {
+    use speech_core::wire;
+    match events {
+        Ok(events) => wire::write(stream, wire::OK, &wire::encode_events(&events)).is_ok(),
+        Err(why) => {
+            let _ = wire::write(stream, wire::FAILED, why.to_string().as_bytes());
+            false
+        }
     }
 }
 

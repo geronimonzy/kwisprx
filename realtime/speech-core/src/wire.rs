@@ -30,10 +30,15 @@ pub fn write(to: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<()> {
 }
 
 pub fn read(from: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
+    read_up_to(from, LIMIT)
+}
+
+/// Refuses a payload longer than `limit` before reading it.
+pub fn read_up_to(from: &mut impl Read, limit: usize) -> io::Result<(u8, Vec<u8>)> {
     let mut head = [0; 5];
     from.read_exact(&mut head)?;
     let length = u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize;
-    if length > LIMIT {
+    if length > limit {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut payload = vec![0; length];

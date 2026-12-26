@@ -78,6 +78,8 @@ pub enum Source {
     Gguf(wire::Load),
     /// Recognizes nothing and only keeps the recording, for the API without a local model.
     Silent,
+    /// A Kwispr Live server on another computer.
+    Live(crate::live::Server),
 }
 
 impl PartialEq for Source {
@@ -86,6 +88,7 @@ impl PartialEq for Source {
             (Self::Gigaam(a, on), Self::Gigaam(b, to)) => a.directory == b.directory && on == to,
             (Self::Gguf(a), Self::Gguf(b)) => a == b,
             (Self::Silent, Self::Silent) => true,
+            (Self::Live(a), Self::Live(b)) => a == b,
             _ => false,
         }
     }

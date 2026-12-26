@@ -54,6 +54,8 @@ pub enum Event {
     CheckRemote,
     /// Whether a local model stands in for the API.
     Fallback(bool),
+    /// Whether the server gives text while the key is held.
+    LiveText(bool),
     RemoteChecked(crate::remote::Remote, Result<(), String>),
     /// Take over the API settings of Kwispr.
     ImportKwispr,
@@ -927,6 +929,7 @@ impl Dictation {
         let Some(spec) = remote::spec_of(&self.options.active, &self.library, id) else {
             return;
         };
+        self.follow_server(&spec);
         // Dictation's model gets the memory first.
         self.service.release();
         self.recognizer.switch(spec);
@@ -1007,7 +1010,8 @@ impl Dictation {
         // With nothing to recognize with, the first model that arrives is taken.
         if let Some(id) = finished {
             log::info!("model {id} downloaded");
-            let silent = self.model.as_deref() == Some(crate::remote::ID);
+            let silent =
+                self.model.as_deref() == Some(crate::remote::ID) && self.remote.server.is_none();
             if self.remote.on.is_some() && silent && self.loading.is_none() {
                 // Now there is a local model to fall back on.
                 self.loading = Some(id.clone());
@@ -1350,6 +1354,11 @@ impl Dictation {
                 settings.fallback = on;
                 self.set_remote(settings);
             }
+            Event::LiveText(on) => {
+                let mut settings = self.options.wanted.remote.clone();
+                settings.live = on;
+                self.set_remote(settings);
+            }
             Event::RemoteChecked(settings, outcome) => self.checked(&settings, outcome),
             Event::ImportKwispr => self.import_kwispr(),
             Event::Retry => self.retry(cx),
@@ -1612,6 +1621,7 @@ pub fn run(
     let spec = startup
         .as_deref()
         .and_then(|id| remote::spec_of(&config, &library, id));
+    let remote = remote::State::new(&config, spec.as_ref());
     if let Some(spec) = spec {
         recognizer.switch(spec);
     } else {
@@ -1699,7 +1709,7 @@ pub fn run(
                 recognizer,
                 refiner,
                 service,
-                remote: remote::State::new(&config),
+                remote,
                 options: Options::new(config),
                 access: Default::default(),
                 files,

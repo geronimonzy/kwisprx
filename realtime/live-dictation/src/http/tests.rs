@@ -190,10 +190,15 @@ fn url_only(port: u16) -> Wanted<'static> {
     wanted(true, port, false, None)
 }
 
-/// A port that was free a moment ago.
+/// A free port that no other test is given. It is below the ones systems hand out
+/// themselves, so nothing takes it before the test does.
 fn free() -> u16 {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    listener.local_addr().unwrap().port()
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let first = 20_000 + std::process::id() as usize % 100 * 100;
+    (0..100)
+        .map(|_| (first + NEXT.fetch_add(1, Ordering::SeqCst)) as u16)
+        .find(|&port| TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).is_ok())
+        .unwrap()
 }
 
 fn answers_tcp(port: u16) -> bool {
@@ -205,6 +210,9 @@ fn answers_socket(path: &Path) -> bool {
     let Ok(mut stream) = UnixStream::connect(path) else {
         return false;
     };
+    // A lost answer fails the test instead of stopping it for good.
+    let limit = Some(Duration::from_secs(20));
+    stream.set_read_timeout(limit).unwrap();
     let mut answer = String::new();
     stream.write_all(b"GET /health HTTP/1.1\r\n\r\n").is_ok()
         && stream.read_to_string(&mut answer).is_ok()
@@ -380,4 +388,46 @@ fn switching_back_to_this_computer_closes_the_network() {
     assert_eq!(access.error(), None);
     assert_eq!(ask(ip, bearer("kw-next")), None);
     assert_eq!(ask(Ipv4Addr::LOCALHOST, String::new()), Some(200));
+}
+
+#[test]
+fn live_text_needs_the_upgrade() {
+    let (server, rig) = start("http-live");
+    let host = "Host: localhost\r\n";
+    assert_eq!(get(server.port, "/v1/live", host).0, 400);
+    let other = format!("{host}Upgrade: websocket\r\n");
+    assert_eq!(get(server.port, "/v1/live", &other).0, 400);
+    let page = format!("{host}Upgrade: kwispr-live\r\nOrigin: https://example.com\r\n");
+    assert_eq!(get(server.port, "/v1/live", &page).0, 403);
+    assert_eq!(rig.loads.try_iter().count(), 0);
+}
+
+/// Asks to close, losing the first `lost` wake-ups.
+fn close_losing(name: &str, lost: usize) -> Duration {
+    let rig = rig(name, Duration::from_secs(60));
+    let (visit, visits) = std::sync::mpsc::channel::<()>();
+    let accept = move || -> io::Result<TcpStream> {
+        let _ = visits.recv();
+        Err(io::ErrorKind::ConnectionAborted.into())
+    };
+    let asked = std::cell::Cell::new(0);
+    let wake = move || {
+        asked.set(asked.get() + 1);
+        if asked.get() > lost {
+            let _ = visit.send(());
+        }
+        Some(Box::new(()) as Visit)
+    };
+    let listening =
+        Listening::start("losing", accept, wake, rig.service.clone(), Source::Socket).unwrap();
+    let started = Instant::now();
+    drop(listening);
+    started.elapsed()
+}
+
+#[test]
+fn a_lost_wake_up_does_not_stop_the_closing() {
+    assert!(close_losing("lost-one", 1) < CLOSING);
+    let never = close_losing("lost-all", usize::MAX);
+    assert!(never >= CLOSING && never < CLOSING * 3);
 }

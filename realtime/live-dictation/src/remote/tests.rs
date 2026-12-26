@@ -257,7 +257,7 @@ fn http_is_for_this_computer_and_private_addresses() {
         "",
         "ftp://127.0.0.1/",
         "http://127.0.0.1@evil.example/",
-        "localhost:1",
+        "http://",
     ] {
         assert_eq!(target(url), Err(Address::Invalid), "{url}");
     }
@@ -329,4 +329,46 @@ fn the_key_stays_in_a_private_file_and_old_files_load() {
     config::persist(&path, &new, &later).unwrap();
     assert_eq!(Config::load(&path).unwrap(), later);
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn names_of_tailscale_are_taken_and_looked_up_there_only() {
+    for url in [
+        "http://ally:19660/v1/x",
+        "ally:19660",
+        "http://ally.tail12.ts.net/v1/x",
+    ] {
+        assert!(target(url).is_ok_and(|t| !t.secure), "{url}");
+    }
+    for url in [
+        "http://ally.example.com/x",
+        "http://ts.net.example.com/x",
+        "example.com",
+    ] {
+        assert_eq!(target(url), Err(Address::Insecure), "{url}");
+    }
+    // A name that leads elsewhere, or nowhere, gets neither the key nor a recording.
+    assert_eq!(
+        address("http://no-such-computer.ts.net:1/x"),
+        Err(Error::Address(Address::Unknown))
+    );
+    assert_eq!(
+        address("127.0.0.1:81").unwrap(),
+        ([127, 0, 0, 1], 81).into()
+    );
+    assert_eq!(
+        address("http://10.0.0.1/x").unwrap(),
+        ([10, 0, 0, 1], 80).into()
+    );
+}
+
+#[test]
+fn a_bare_address_means_the_usual_path() {
+    let whole = "http://ally:19660/v1/audio/transcriptions";
+    for short in ["ally:19660", "http://ally:19660", "http://ally:19660/"] {
+        assert_eq!(completed(short), whole, "{short}");
+    }
+    for kept in [whole, "https://api.example.com/x/", ""] {
+        assert_eq!(completed(kept), kept);
+    }
 }
