@@ -239,7 +239,7 @@ fn a_live_dictation_keeps_the_model_and_frees_its_place() {
         rig.service.live(Some(REFINER), None).err(),
         Some(Error::NotInstalled(REFINER.into()))
     );
-    drop(rig.service.live(None, None).unwrap());
+    drop(rig.service.live(None, Some("auto")).unwrap());
     assert_eq!(ask(&rig.service, request(3, None)).unwrap().text, "3");
     assert_eq!(rig.loads.try_iter().count(), 1);
     assert!((0..PLACES).all(|_| rig.service.admit().is_ok()));

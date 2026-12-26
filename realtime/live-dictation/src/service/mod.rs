@@ -357,7 +357,8 @@ impl Service {
                 .ok_or(Error::NoModel)?,
         };
         let mut spec = models::spec(&config, &store, model);
-        let language = language.filter(|l| !l.is_empty());
+        // As the server of whisper.cpp calls it.
+        let language = language.filter(|l| !l.is_empty() && *l != "auto");
         if let Some(language) = language
             && model.id.starts_with("gigaam")
             && !gigaam_speaks(&model.id, language)
