@@ -1,4 +1,0 @@
-FROM docker.io/library/archlinux:latest
-
-COPY kde-whisper/scripts/install-dev-deps.sh /tmp/install-dev-deps.sh
-RUN bash /tmp/install-dev-deps.sh && pacman -Scc --noconfirm

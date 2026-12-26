@@ -4,9 +4,8 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{self, Read, Seek as _, Write as _},
-    os::unix::{fs::OpenOptionsExt as _, net::UnixStream},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -14,6 +13,11 @@ use std::{
     },
     time::{Duration, Instant},
 };
+
+#[cfg(not(windows))]
+use std::os::unix::{fs::OpenOptionsExt as _, net::UnixStream};
+#[cfg(windows)]
+use uds_windows::UnixStream;
 
 use serde_json::{Value, json};
 
@@ -87,9 +91,9 @@ pub fn list() -> Value {
                 the words said in a file on this computer. Returns the whole transcript as plain \
                 text, without timestamps or speaker names. Recognition runs on this computer, \
                 unless the user has chosen recognition through an API in Kwispr Live: then the \
-                audio is uploaded to that API, and list_models shows `api` as the default. Long files are handled; they can take \
-                minutes. Needs the Kwispr Live app running with «MCP для нейронок» \
-                switched on. The default model recognizes Russian; see list_models for others. \
+                audio is uploaded to that API, and list_models shows `api` as the default. \
+                Long files are handled; they can take minutes. Needs the Kwispr Live app running with “MCP for AI agents” \
+                switched on. The default model recognizes the language the user speaks; list_models shows the others. \
                 It cannot record from a microphone.",
             "inputSchema": {
                 "type": "object",
@@ -104,8 +108,8 @@ pub fn list() -> Value {
                     },
                     "language": {
                         "type": "string",
-                        "description": "Spoken language as ISO 639-1, such as ru or en; omit \
-                            unless you know it. GigaAM models accept only ru",
+                        "description": "Spoken language as ISO 639-1, such as en or de; omit \
+                            unless you know it. GigaAM models accept only ru and en",
                     },
                 },
                 "required": ["path"],
@@ -198,11 +202,11 @@ fn open(path: &Path) -> Result<File, String> {
         return Err(REGULAR.into());
     }
     // Without waiting, in case a pipe has taken its place since.
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)
-        .map_err(failed)?;
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(not(windows))]
+    options.custom_flags(libc::O_NONBLOCK);
+    let file = options.open(path).map_err(failed)?;
     if !file.metadata().map_err(failed)?.is_file() {
         return Err(REGULAR.into());
     }
@@ -235,7 +239,7 @@ fn cut_short(file: &mut File) -> io::Result<bool> {
 
 /// What the file says it lasts.
 fn duration(ffprobe: &OsString, file: &mut File) -> Option<f64> {
-    let output = Command::new(ffprobe)
+    let output = speech_core::command(ffprobe)
         .args(["-v", "quiet", "-protocol_whitelist", "fd"])
         .args(["-show_entries", "format=duration", "-of", "csv=p=0"])
         .args(["-i", "fd:"])
@@ -343,7 +347,7 @@ fn transcribe(
         Ok(())
     };
 
-    let spawned = Command::new(&setup.ffmpeg)
+    let spawned = speech_core::command(&setup.ffmpeg)
         // Only the file itself: a playlist inside it cannot name other files or addresses.
         .args(["-v", "error", "-protocol_whitelist", "fd", "-i", "fd:"])
         .args(["-vn", "-sn", "-dn", "-ac", "1", "-ar", &RATE.to_string()])
@@ -417,8 +421,8 @@ struct Api {
 
 const NOT_RUNNING: &str = "Kwispr Live is not running. Ask the user to start it, then try again.";
 const SWITCHED_OFF: &str = "Kwispr Live is running, but its access for AI agents is off. Ask the \
-                            user to open «Доступ для программ» in the Kwispr Live window and \
-                            switch on «MCP для нейронок», then try again.";
+                            user to open “Access for programs” in the Kwispr Live window and \
+                            switch on “MCP for AI agents”, then try again.";
 const SILENT: &str = "Kwispr Live is running, but it did not answer. Try again; if that does not \
                       help, ask the user to restart it.";
 const LOST: &str = "the connection to Kwispr Live was lost.";

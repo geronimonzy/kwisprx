@@ -5,6 +5,7 @@ use super::{
     controls::{Segment, Slide},
     *,
 };
+use crate::lang::tr;
 use crate::{
     overlay::{self, Levels},
     sample::{self, Word},
@@ -240,25 +241,39 @@ impl Settings {
             (refusal.to_string(), colors.accent_text)
         } else if self.capturing {
             (
-                "Нажми сочетание · Esc — отмена\nНет реакции — оно занято".into(),
+                tr(
+                    "Press a shortcut · Esc to cancel\nNo reaction means it is taken",
+                    "Нажми сочетание · Esc — отмена\nНет реакции — оно занято",
+                )
+                .into(),
                 colors.text,
             )
         } else if let Some(error) = &self.state.hotkey_error {
             (error.clone(), colors.accent_text)
         } else {
-            ("Нажмите на клавишу, чтобы сменить".into(), colors.muted)
+            (
+                tr(
+                    "Click the key to change it",
+                    "Нажмите на клавишу, чтобы сменить",
+                )
+                .into(),
+                colors.muted,
+            )
         };
         let mode = self.state.config.mode;
-        let segments = [(Mode::Hold, "Держать"), (Mode::Toggle, "По нажатию")]
-            .into_iter()
-            .map(|(value, label)| Segment {
-                label,
-                // The pill spans the column.
-                width: (width - 6.) / 2.,
-                change: Change::Mode(value),
-                selected: value == mode,
-            })
-            .collect();
+        let segments = [
+            (Mode::Hold, tr("Hold", "Держать")),
+            (Mode::Toggle, tr("Press", "По нажатию")),
+        ]
+        .into_iter()
+        .map(|(value, label)| Segment {
+            label,
+            // The pill spans the column.
+            width: (width - 6.) / 2.,
+            change: Change::Mode(value),
+            selected: value == mode,
+        })
+        .collect();
         let pill = self.pill("mode", segments, colors, cx);
         div()
             .w(px(width))
@@ -347,9 +362,9 @@ impl Settings {
                     levels,
                     if listening { panel.coral } else { panel.muted },
                     if listening {
-                        "Слушаю"
+                        tr("Listening", "Слушаю")
                     } else {
-                        "Распознаю"
+                        tr("Transcribing", "Распознаю")
                     },
                 ))
             } else {
@@ -359,13 +374,25 @@ impl Settings {
             None
         };
         let caption = if after_release && !tried_is_shown(self) {
-            "Эта модель отдаёт текст после отпускания клавиши"
+            tr(
+                "This model gives the text after you release the key",
+                "Эта модель отдаёт текст после отпускания клавиши",
+            )
         } else if tried_is_shown(self) {
-            "Это распознано только что и никуда не вставлено"
+            tr(
+                "This was just recognized and not pasted anywhere",
+                "Это распознано только что и никуда не вставлено",
+            )
         } else if self.state.config.mode == Mode::Hold {
-            "Держите клавишу и говорите — проверьте прямо здесь"
+            tr(
+                "Hold the key and speak to try it right here",
+                "Держите клавишу и говорите — проверьте прямо здесь",
+            )
         } else {
-            "Нажмите — запись пойдёт, нажмите ещё раз — текст вставится"
+            tr(
+                "Press to start recording, press again to paste the text",
+                "Нажмите — запись пойдёт, нажмите ещё раз — текст вставится",
+            )
         };
         let shadow = vec![BoxShadow {
             color: faded(rgb(0x000000), if colors.dark { 0.45 } else { 0.25 }).into(),

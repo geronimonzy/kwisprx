@@ -2,6 +2,7 @@
 //! delays captions but never drops sound. Another model is loaded beside the working one and
 //! replaces it between dictations. If the two do not fit into memory, the old one goes first.
 
+use crate::lang::tr;
 use std::{
     sync::{
         Arc,
@@ -147,7 +148,7 @@ pub fn loader(engine: Engine, ort_library: std::path::PathBuf) -> Loader {
                     .or_else(|error| {
                         log::warn!("CUDA failed, staying on the processor: {error}");
                         on_processor(description, &ort_library)
-                            .map(|s| cuda::noted(s, cuda::FAILED))
+                            .map(|s| cuda::noted(s, cuda::failed()))
                     })
             }
         };
@@ -201,11 +202,17 @@ fn on_processor(description: &ModelDescription, ort_library: &std::path::Path) -
 /// For the user.
 fn message(error: &LoadError) -> String {
     match error {
-        LoadError::NoEngine(_) => {
-            "Движок распознавания не установлен или ему не хватает библиотек".into()
-        }
-        LoadError::NoMemory(_) => "Не хватает памяти для этой модели".into(),
-        LoadError::Failed(_) => "Модель не загрузилась".into(),
+        LoadError::NoEngine(_) => tr(
+            "The speech engine is not installed or a library is missing",
+            "Движок распознавания не установлен или ему не хватает библиотек",
+        )
+        .into(),
+        LoadError::NoMemory(_) => tr(
+            "Not enough memory for this model",
+            "Не хватает памяти для этой модели",
+        )
+        .into(),
+        LoadError::Failed(_) => tr("The model could not be loaded", "Модель не загрузилась").into(),
     }
 }
 
@@ -295,7 +302,10 @@ struct Worker<O> {
 /// them otherwise.
 pub(crate) fn release_memory() {
     // SAFETY: no arguments to get wrong; it only trims the heap.
-    unsafe { libc::malloc_trim(0) };
+    #[cfg(not(windows))]
+    unsafe {
+        libc::malloc_trim(0)
+    };
 }
 
 impl<O: FnMut(Output)> Worker<O> {
@@ -495,7 +505,7 @@ impl<O: FnMut(Output)> Worker<O> {
             return false;
         };
         log::error!("CUDA failed during a dictation: {error}");
-        *cuda = Cuda::Blocked(cuda::FAILED.into());
+        *cuda = Cuda::Blocked(cuda::failed().into());
         // The dead engine goes first; choosing the card again tries it again.
         if let Some((_, session)) = &mut self.active {
             *session = None;

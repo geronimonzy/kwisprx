@@ -2,17 +2,20 @@
 //! lines at user scope; their files are never touched here. What they print may hold other
 //! servers' settings and secrets, so none of it is logged or put into an error.
 
+use crate::lang::tr;
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     fmt, io,
     io::Read,
-    os::unix::{ffi::OsStrExt as _, fs::PermissionsExt as _, process::CommandExt as _},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
+
+#[cfg(not(windows))]
+use std::os::unix::{fs::PermissionsExt as _, process::CommandExt as _};
 
 use futures::channel::oneshot;
 
@@ -72,10 +75,19 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Missing => "Программа не установлена.",
-            Self::Foreign => "Имя kwispr занято другим сервером.",
-            Self::Timeout => "Программа не отвечает. Попробуйте ещё раз.",
-            Self::Failed => "Программа вернула ошибку. Проверьте, что она запускается.",
+            Self::Missing => tr("The program is not installed.", "Программа не установлена."),
+            Self::Foreign => tr(
+                "The name kwispr is taken by another server.",
+                "Имя kwispr занято другим сервером.",
+            ),
+            Self::Timeout => tr(
+                "The program is not responding. Try again.",
+                "Программа не отвечает. Попробуйте ещё раз.",
+            ),
+            Self::Failed => tr(
+                "The program returned an error. Check that it starts.",
+                "Программа вернула ошибку. Проверьте, что она запускается.",
+            ),
         })
     }
 }
@@ -159,7 +171,11 @@ fn directories(home: Option<&Path>, path: &OsStr) -> Vec<PathBuf> {
         versions.sort();
         found.extend(versions.into_iter().rev().map(|(_, path)| path));
     }
-    found.extend(["/usr/local/bin", "/usr/bin"].map(PathBuf::from));
+    if cfg!(windows) {
+        found.extend(std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("npm")));
+    } else {
+        found.extend(["/usr/local/bin", "/usr/bin"].map(PathBuf::from));
+    }
     found
 }
 
@@ -177,6 +193,16 @@ enum Found {
     },
 }
 
+#[cfg(windows)]
+fn runs(file: &std::fs::Metadata) -> bool {
+    file.is_file()
+}
+
+#[cfg(not(windows))]
+fn runs(file: &std::fs::Metadata) -> bool {
+    file.is_file() && file.permissions().mode() & 0o111 != 0
+}
+
 struct Finder {
     directories: Vec<PathBuf>,
     limit: Duration,
@@ -184,7 +210,7 @@ struct Finder {
 
 impl Finder {
     fn user() -> Self {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = Some(crate::config::home()).filter(|home| !home.as_os_str().is_empty());
         let path = std::env::var_os("PATH").unwrap_or_default();
         Self {
             directories: directories(home.as_deref(), &path),
@@ -193,13 +219,20 @@ impl Finder {
     }
 
     fn find(&self, client: Client) -> Option<PathBuf> {
+        // npm makes command files, which `Command` runs too.
+        let endings: &[&str] = if cfg!(windows) {
+            &[".exe", ".cmd"]
+        } else {
+            &[""]
+        };
         self.directories
             .iter()
-            .map(|directory| directory.join(client.program()))
-            .find(|path| {
-                path.metadata()
-                    .is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
+            .flat_map(|directory| {
+                endings
+                    .iter()
+                    .map(|ending| directory.join(format!("{}{ending}", client.program())))
             })
+            .find(|path| path.metadata().is_ok_and(|file| runs(&file)))
     }
 
     fn list(&self, program: &Path) -> Vec<Entry> {
@@ -302,24 +335,31 @@ impl Finder {
     fn run(&self, tool: &Path, arguments: &[&OsStr]) -> Result<Output, Error> {
         let deadline = Instant::now() + self.limit;
         // npm programs start with `env node`, which lives beside them.
-        let path: Vec<&[u8]> = self
-            .directories
-            .iter()
-            .map(|directory| directory.as_os_str().as_bytes())
-            .chain([b"/usr/bin".as_slice(), b"/bin"])
-            .collect();
+        let system: &[&str] = if cfg!(windows) {
+            &[]
+        } else {
+            &["/usr/bin", "/bin"]
+        };
+        let path = std::env::join_paths(
+            (self.directories.iter().cloned()).chain(system.iter().map(PathBuf::from)),
+        )
+        .map_err(|_| Error::Failed)?;
         let mut command = Command::new(tool);
         command
             .args(arguments)
-            .env("PATH", OsString::from(OsStr::from_bytes(&path.join(&b':'))))
+            .env("PATH", path)
             // `claude mcp get` starts the server to check it.
             .env("MCP_TIMEOUT", "5000")
             // Away from any project's own settings.
             .current_dir("/")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
+            .stderr(Stdio::piped());
+        #[cfg(not(windows))]
+        command.process_group(0);
+        // No console window for it.
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         let mut child = loop {
             match command.spawn() {
                 // The client is being updated.
@@ -342,7 +382,10 @@ impl Finder {
         };
         // Whatever it started and left behind, which would also hold the pipes open.
         // SAFETY: `kill` takes no pointers; the group is the one made for this child.
-        unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
+        #[cfg(not(windows))]
+        unsafe {
+            libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL)
+        };
         let succeeded = match status {
             Ok(Some(status)) => status.success(),
             Ok(None) => {
@@ -428,5 +471,6 @@ fn codex_entry(text: &[u8], program: &Path) -> Result<Found, Error> {
     })
 }
 
-#[cfg(test)]
+// Their stand-ins for other programs are shell scripts.
+#[cfg(all(test, not(windows)))]
 mod tests;

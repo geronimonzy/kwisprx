@@ -2,9 +2,10 @@
 //! is lowered and then put back. A volume the user has changed meanwhile is theirs and stays.
 //! What was lowered is also kept in a file, so that a killed app puts it back when it starts.
 
+#[cfg(not(windows))]
+use std::process::{Command, Stdio};
 use std::{
     path::PathBuf,
-    process::{Command, Stdio},
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     time::Duration,
 };
@@ -46,6 +47,14 @@ impl Lowered {
     }
 }
 
+#[cfg(windows)]
+#[path = "win/mixer.rs"]
+mod mixer;
+#[cfg(not(windows))]
+use Pactl as System;
+#[cfg(windows)]
+use mixer::Windows as System;
+
 trait Mixer {
     /// The default output with its volumes, if it plays something and is not muted.
     fn playing(&self) -> Option<(String, Volumes)>;
@@ -54,13 +63,16 @@ trait Mixer {
     fn set(&self, output: &str, volumes: &Volumes);
 }
 
+#[cfg(not(windows))]
 struct Pactl;
 
+#[cfg(not(windows))]
 #[derive(Deserialize)]
 struct Info {
     default_sink_name: String,
 }
 
+#[cfg(not(windows))]
 #[derive(Deserialize)]
 struct Sink {
     name: String,
@@ -70,11 +82,13 @@ struct Sink {
     volume: std::collections::HashMap<String, Channel>,
 }
 
+#[cfg(not(windows))]
 #[derive(Deserialize)]
 struct Channel {
     value: u32,
 }
 
+#[cfg(not(windows))]
 impl Sink {
     /// In the order in which `pactl set-sink-volume` takes them.
     fn volumes(&self) -> Option<Volumes> {
@@ -85,6 +99,7 @@ impl Sink {
     }
 }
 
+#[cfg(not(windows))]
 impl Pactl {
     fn ask<T: for<'a> Deserialize<'a>>(arguments: &[&str]) -> Option<T> {
         let output = Command::new("pactl")
@@ -105,6 +120,7 @@ impl Pactl {
     }
 }
 
+#[cfg(not(windows))]
 impl Mixer for Pactl {
     fn playing(&self) -> Option<(String, Volumes)> {
         let info: Info = Self::ask(&["info"])?;
@@ -325,7 +341,7 @@ fn file() -> PathBuf {
 
 impl Quiet {
     pub fn new() -> Self {
-        Self::with(Pactl, file(), &AGAIN)
+        Self::with(System, file(), &AGAIN)
     }
 
     fn with(mixer: impl Mixer + Send + 'static, file: PathBuf, again: &'static [Duration]) -> Self {

@@ -114,14 +114,14 @@ fn with_the_fallback_the_local_text_is_pasted_once_and_a_retry_still_works() {
     let mut rig = Rig::new();
     rig.dictate(1, "местный текст");
     let outcome = rig.answer(1, send(&remote(&api.url), None)).unwrap();
-    assert!(outcome.aside.unwrap().starts_with("Вставлено без API"));
+    assert!(outcome.aside.unwrap().starts_with("Pasted without the API"));
     assert_eq!(rig.pasted, ["местный текст"]);
 
     // A retry that fails too pastes nothing and does not speak of the local model.
     let again = rig.retry(&remote(&api.url));
     assert_eq!(
         again.error.unwrap(),
-        "API: ошибка сервера (HTTP 503). Запись можно повторить из трея."
+        "API: server error (HTTP 503). You can retry the recording from the tray menu."
     );
     assert!(rig.requests.can_retry());
     rig.retry(&remote(&api.url));

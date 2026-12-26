@@ -25,7 +25,10 @@ fn main() {
         let text = name.to_string_lossy();
         let link = entry.file_type().expect("a file type").is_symlink();
         // A SONAME is the versioned link; a backend module is a plain file.
-        if (text.contains(".so.") && link) || (text.ends_with(".so") && !link) {
+        if text.ends_with(".dll")
+            || (text.contains(".so.") && link)
+            || (text.ends_with(".so") && !link)
+        {
             fs::copy(entry.path(), to.join(&name)).expect("copy a library");
         }
     }

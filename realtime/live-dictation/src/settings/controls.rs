@@ -2,12 +2,17 @@
 //! that can be clicked is a tab stop, and Space or Enter click it.
 
 use super::*;
+use crate::lang::{decimal, tr};
+use crate::trf;
+use crate::{lang::Interface, spoken};
 use gpui::{
     ElementId, MouseDownEvent, MouseMoveEvent, MouseUpEvent, anchored, canvas, deferred, fill,
 };
 
 /// A focus ring that shows only for the keyboard and costs no layout.
 const RING: f32 = 2.;
+/// A longer menu scrolls.
+const MENU_HEIGHT: f32 = 380.;
 
 impl Menu {
     pub(super) fn id(self) -> &'static str {
@@ -15,18 +20,28 @@ impl Menu {
             Self::Device => "device",
             Self::Paste => "paste",
             Self::Compute => "compute",
+            Self::Spoken => "spoken",
+            Self::SpokenOfModels => "spoken-of-models",
             Self::FileModel => "file-model",
             Self::FilePeople => "file-people",
         }
     }
 }
 
-const PASTE: [(PasteMethod, &str); 4] = [
-    (PasteMethod::ShiftInsert, "Shift+Insert"),
-    (PasteMethod::CtrlV, "Ctrl+V"),
-    (PasteMethod::CtrlShiftV, "Ctrl+Shift+V · терминал"),
-    (PasteMethod::None, "Только в буфер обмена"),
-];
+fn paste_choices() -> [(PasteMethod, &'static str); 4] {
+    [
+        (PasteMethod::ShiftInsert, "Shift+Insert"),
+        (PasteMethod::CtrlV, "Ctrl+V"),
+        (
+            PasteMethod::CtrlShiftV,
+            tr("Ctrl+Shift+V · terminal", "Ctrl+Shift+V · терминал"),
+        ),
+        (
+            PasteMethod::None,
+            tr("Clipboard only", "Только в буфер обмена"),
+        ),
+    ]
+}
 
 /// One choice of a segmented pill.
 pub(super) struct Segment {
@@ -55,8 +70,8 @@ impl Slide {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Tail => "Хвост записи",
-            Self::Quiet => "Приглушать звук",
+            Self::Tail => tr("Extra recording", "Хвост записи"),
+            Self::Quiet => tr("Lower other sounds", "Приглушать звук"),
         }
     }
 
@@ -90,8 +105,8 @@ impl Slide {
 
     fn shown(self, value: u64) -> String {
         match self {
-            Self::Tail => format!("{:.2} с", value as f32 / 1000.).replace('.', ","),
-            Self::Quiet if value == 0 => "Нет".into(),
+            Self::Tail => decimal(trf!("{:.2} s", "{:.2} с", value as f32 / 1000.)),
+            Self::Quiet if value == 0 => tr("Off", "Нет").into(),
             Self::Quiet => format!("{value} %"),
         }
     }
@@ -355,6 +370,7 @@ impl Settings {
                     this.send(Event::RefreshCompute);
                 }
                 if this.open.is_some() {
+                    this.menu_scroll.scroll_to_item(selected);
                     // The item exists from the next frame on; its handle now.
                     let item: SharedString = format!("{}-{selected}", menu.id()).into();
                     let handle = this.handle(&item, cx);
@@ -387,6 +403,10 @@ impl Settings {
             .mt(px(6. - 4. * (1. - shown)))
             .mb(px(6.))
             .p(px(4.))
+            .id(ElementId::Name(format!("{id}-list").into()))
+            .max_h(px(MENU_HEIGHT))
+            .overflow_y_scroll()
+            .track_scroll(&self.menu_scroll)
             .rounded(px(12.))
             .bg(colors.raised)
             .opacity(shown)
@@ -416,6 +436,7 @@ impl Settings {
                     this.open = None;
                     this.focus_on(id, window, cx);
                 })
+                .flex_shrink_0()
                 .rounded(px(8.))
                 .px(px(8.))
                 .py(px(6.))
@@ -435,7 +456,7 @@ impl Settings {
         }
         // Laid out in an empty box of its own, so that it opens beside the button: above
         // the one at the bottom of the window, below the others.
-        let above = menu == Menu::Compute;
+        let above = matches!(menu, Menu::Compute | Menu::Spoken);
         let floating = anchored()
             .snap_to_window()
             .when(above, |a| a.anchor(gpui::Anchor::BottomLeft))
@@ -558,7 +579,7 @@ impl Settings {
         let saved = state.config.audio_device.clone();
         let devices = state.devices.as_ref().and_then(|d| d.as_ref().ok());
         let mut choices = vec![(
-            "Как в системе".to_string(),
+            tr("System default", "Как в системе").to_string(),
             saved.is_empty(),
             Change::Device(String::new()),
         )];
@@ -571,7 +592,7 @@ impl Settings {
         }
         if !saved.is_empty() && !choices.iter().any(|c| c.1) {
             let absent = if devices.is_some() {
-                format!("Не подключён: {saved}")
+                trf!("Not connected: {saved}", "Не подключён: {saved}")
             } else {
                 saved.clone()
             };
@@ -583,7 +604,10 @@ impl Settings {
             .map(|c| c.0.clone())
             .unwrap_or_default();
         let broken = match &state.devices {
-            Some(Err(error)) => Some(format!("Список микрофонов недоступен: {error}")),
+            Some(Err(error)) => Some(trf!(
+                "The list of microphones is not available: {error}",
+                "Список микрофонов недоступен: {error}"
+            )),
             _ => None,
         };
         let error = state.meter_error.clone().or(broken);
@@ -623,7 +647,7 @@ impl Settings {
                 .px(px(12.))
                 .bg(colors.raised)
                 .text_size(px(13.))
-                .child("Проверить")
+                .child(tr("Test", "Проверить"))
         };
         let bar_color = if running {
             colors.coral
@@ -653,7 +677,7 @@ impl Settings {
                 .into_any_element(),
             _ => wave.into_any_element(),
         };
-        card(colors, "МИКРОФОН")
+        card(colors, tr("MICROPHONE", "МИКРОФОН"))
             .child(row().child(div().flex_1().min_w_0().child(list)))
             .child(row().h_auto().min_h(px(ROW)).child(check).child(beside))
     }
@@ -665,8 +689,8 @@ impl Settings {
             Event::Change(Change::Fillers(on))
         });
         let segments = [
-            (Profanity::Off, "Оставлять", 92.),
-            (Profanity::Remove, "Убирать", 80.),
+            (Profanity::Off, tr("Keep", "Оставлять"), 92.),
+            (Profanity::Remove, tr("Remove", "Убирать"), 80.),
             (Profanity::Mask, "***", 50.),
         ]
         .into_iter()
@@ -700,22 +724,32 @@ impl Settings {
             .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .child(if count == 0 {
-                "Добавить".to_string()
+                tr("Add", "Добавить").to_string()
             } else {
                 count.to_string()
             })
             .child(div().text_color(colors.muted).child("›"));
-        card(colors, "ТЕКСТ")
-            .child(pair(
-                line("Убирать слова-паразиты", switch),
-                line("Английские термины латиницей", terms),
-            ))
-            .child(pair(line("Мат", pill), line("Свои слова", words)))
+        let fillers = line(tr("Remove filler words", "Убирать слова-паразиты"), switch);
+        let swearing = line(tr("Swearing", "Мат"), pill);
+        let words = line(tr("My words", "Свои слова"), words);
+        let card = card(colors, tr("TEXT", "ТЕКСТ"));
+        // Only Russian writes them with other letters.
+        if !matches!(self.state.config.language.as_str(), "ru" | spoken::SEVERAL) {
+            return card
+                .child(pair(fillers, words))
+                .child(pair(swearing, div()));
+        }
+        let terms = line(
+            tr("Tech terms in English", "Английские термины латиницей"),
+            terms,
+        );
+        card.child(pair(fillers, terms))
+            .child(pair(swearing, words))
     }
 
     fn paste_card(&mut self, width: f32, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
         let paste = self.state.config.paste;
-        let choices: Vec<_> = PASTE
+        let choices: Vec<_> = paste_choices()
             .iter()
             .map(|&(method, label)| (label.to_string(), method == paste, Change::Paste(method)))
             .collect();
@@ -727,7 +761,7 @@ impl Settings {
         let inner = width - CARD_PADDING * 2.;
         let list = self.dropdown(Menu::Paste, inner, choices, current, colors, cx);
         let tail = self.slider(Slide::Tail, colors, cx);
-        card(colors, "ВСТАВКА")
+        card(colors, tr("PASTING", "ВСТАВКА"))
             .child(row().child(div().flex_1().min_w_0().child(list)))
             .child(tail)
     }
@@ -740,13 +774,13 @@ impl Settings {
         let busy = config.api && self.state.api_error.is_some()
             || config.mcp && self.state.mcp_error.is_some();
         let (state, on) = match (config.api, config.mcp) {
-            _ if busy => ("Не работает", true),
-            (true, true) if config.api_lan => ("Сеть и MCP", true),
-            (true, true) => ("URL и MCP", true),
-            (true, false) if config.api_lan => ("URL в сети", true),
+            _ if busy => (tr("Not working", "Не работает"), true),
+            (true, true) if config.api_lan => (tr("Network and MCP", "Сеть и MCP"), true),
+            (true, true) => (tr("URL and MCP", "URL и MCP"), true),
+            (true, false) if config.api_lan => (tr("URL on network", "URL в сети"), true),
             (true, false) => ("URL", true),
             (false, true) => ("MCP", true),
-            (false, false) => ("Выключен", false),
+            (false, false) => (tr("Off", "Выключен"), false),
         };
         let access = self
             .pressable("access-open", colors, cx, |this, window, cx| {
@@ -772,10 +806,51 @@ impl Settings {
             })
             .child(div().whitespace_nowrap().child(state))
             .child(div().text_color(colors.muted).child("›"));
-        card(colors, "ПРИЛОЖЕНИЕ").child(pair(
-            line("Запускать при входе", switch),
-            line("Доступ для программ", access),
-        ))
+        let interface = self.state.config.interface;
+        let segments = [
+            (Interface::English, "English", 78.),
+            (Interface::Russian, "Русский", 78.),
+        ]
+        .into_iter()
+        .map(|(value, label, width)| Segment {
+            label,
+            width,
+            change: Change::Interface(value),
+            selected: value == interface,
+        })
+        .collect();
+        let interface = self.pill("interface", segments, colors, cx);
+        let spoken = self.spoken(Menu::Spoken, colors, cx);
+        card(colors, tr("APP", "ПРИЛОЖЕНИЕ"))
+            .child(pair(
+                line(tr("I speak", "Я говорю"), spoken),
+                line(tr("Language of the app", "Язык приложения"), interface),
+            ))
+            .child(pair(
+                line(tr("Start at sign-in", "Запускать при входе"), switch),
+                line(tr("Access for programs", "Доступ для программ"), access),
+            ))
+    }
+
+    /// The choice of the spoken language.
+    pub(super) fn spoken(
+        &mut self,
+        menu: Menu,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        const WIDTH: f32 = 190.;
+        let language = self.state.config.language.clone();
+        let choices = spoken::choices()
+            .map(|(code, name)| {
+                let change = Change::Language(code.into());
+                (name.to_owned(), code == language, change)
+            })
+            .collect();
+        let current = spoken::name(&language).to_owned();
+        self.dropdown(menu, WIDTH, choices, current, colors, cx)
+            .w(px(WIDTH))
+            .flex_shrink_0()
     }
 
     pub(super) fn groups(

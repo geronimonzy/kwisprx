@@ -1,6 +1,7 @@
 //! The layer-shell panel in the bottom right corner. The settings window
 //! draws the same panel on its stage.
 
+use crate::lang::tr;
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -11,10 +12,12 @@ use std::{
     time::Duration,
 };
 
+#[cfg(not(windows))]
+use gpui::layer_shell::*;
 use gpui::{
     App, AppContext as _, Bounds, Div, HighlightStyle, IntoElement, ParentElement as _, Render,
     Rgba, Size, Styled as _, StyledText, Task, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, div, layer_shell::*, point, px,
+    WindowHandle, WindowKind, WindowOptions, div, point, px,
 };
 
 use crate::{
@@ -205,9 +208,9 @@ impl Render for Overlay {
         if view.compact && !matches!(view.status, Status::Error(_)) {
             let listening = view.status == Status::Listening;
             let (bars, levels, label) = if listening {
-                (colors.coral, self.levels, "Слушаю")
+                (colors.coral, self.levels, tr("Listening", "Слушаю"))
             } else {
-                (colors.muted, [0.15; 5], "Распознаю")
+                (colors.muted, [0.15; 5], tr("Transcribing", "Распознаю"))
             };
             return div()
                 .size_full()
@@ -223,9 +226,9 @@ impl Render for Overlay {
             Status::Error(message) => (colors.coral, [0.; 5], message, colors.accent_text, None),
             status => {
                 let (bars, levels, placeholder) = if status == Status::Listening {
-                    (colors.coral, self.levels, "Слушаю…")
+                    (colors.coral, self.levels, tr("Listening…", "Слушаю…"))
                 } else {
-                    (colors.muted, [0.15; 5], "Распознаю…")
+                    (colors.muted, [0.15; 5], tr("Transcribing…", "Распознаю…"))
                 };
                 if view.text.is_empty() {
                     (bars, levels, placeholder.to_string(), colors.muted, None)
@@ -277,7 +280,7 @@ impl Render for Overlay {
                                 .text_size(px(13.))
                                 .line_height(px(20.))
                                 .text_color(colors.muted)
-                                .child("уточняю…")
+                                .child(tr("refining…", "уточняю…"))
                         })),
                 )
                 .children(api.then(api_sign)),
@@ -307,6 +310,74 @@ fn close(window: WindowHandle<Overlay>, cx: &mut App) {
     log::info!("overlay hidden");
 }
 
+/// Where the panel goes; the layer shell anchors it by itself.
+#[cfg(not(windows))]
+fn corner(_: Size<gpui::Pixels>, _: &App) -> gpui::Point<gpui::Pixels> {
+    point(px(0.), px(0.))
+}
+
+/// The bottom right corner of the main screen, above the taskbar.
+#[cfg(windows)]
+fn corner(size: Size<gpui::Pixels>, cx: &App) -> gpui::Point<gpui::Pixels> {
+    let Some(screen) = cx.primary_display().map(|d| d.visible_bounds()) else {
+        return point(px(0.), px(0.));
+    };
+    let end = screen.bottom_right();
+    point(
+        end.x - size.width - px(MARGIN),
+        end.y - size.height - px(MARGIN),
+    )
+}
+
+/// The system's handle of the window.
+#[cfg(windows)]
+fn handle(window: &Window) -> Option<windows::Win32::Foundation::HWND> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => {
+            Some(windows::Win32::Foundation::HWND(handle.hwnd.get() as *mut _))
+        }
+        _ => None,
+    }
+}
+
+/// The panel takes neither clicks nor the focus, and has no title bar. GPUI hears of the new
+/// frame during the call, so it must not be busy with an update.
+#[cfg(windows)]
+fn bare(window: windows::Win32::Foundation::HWND) {
+    use windows::Win32::{
+        Foundation::{POINT, RECT},
+        Graphics::Gdi::ClientToScreen,
+        UI::WindowsAndMessaging::*,
+    };
+
+    let (mut inside, mut origin) = (RECT::default(), POINT::default());
+    // SAFETY: a window of this thread; a closed one only makes the calls fail.
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        let added = WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE;
+        SetWindowLongPtrW(window, GWL_EXSTYLE, style | added.0 as isize);
+        if GetClientRect(window, &mut inside).is_err()
+            || !ClientToScreen(window, &mut origin).as_bool()
+        {
+            return;
+        }
+        // GPUI's pop-up has no style, and Windows gives such a window a title bar, which shows
+        // through the transparent parts. A popup has none; what is drawn stays where it was.
+        SetWindowLongPtrW(window, GWL_STYLE, (WS_POPUP | WS_VISIBLE).0 as isize);
+        let _ = SetWindowPos(
+            window,
+            None,
+            origin.x,
+            origin.y,
+            inside.right,
+            inside.bottom,
+            SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
 impl Controller {
     pub fn show(&self, view: View, cx: &mut App) {
         *self.view.borrow_mut() = view;
@@ -321,6 +392,7 @@ impl Controller {
                 return;
             }
         }
+        let size = Size::new(px(WIDTH), px(LINE * MAX_LINES + PADDING * 2.));
         let options = WindowOptions {
             titlebar: None,
             focus: false,
@@ -328,11 +400,14 @@ impl Controller {
             // The overlay is never "active", so GPUI would cap it at 30 fps by default.
             inactive_frame_interval: None,
             window_bounds: Some(WindowBounds::Windowed(Bounds {
-                origin: point(px(0.), px(0.)),
-                size: Size::new(px(WIDTH), px(LINE * MAX_LINES + PADDING * 2.)),
+                origin: corner(size, cx),
+                size,
             })),
             app_id: Some(instance::app_id()),
             window_background: WindowBackgroundAppearance::Transparent,
+            #[cfg(windows)]
+            kind: WindowKind::PopUp,
+            #[cfg(not(windows))]
             kind: WindowKind::LayerShell(LayerShellOptions {
                 namespace: instance::name(),
                 layer: Layer::Overlay,
@@ -354,6 +429,12 @@ impl Controller {
         let slot = self.slot.clone();
         cx.spawn(async move |cx| {
             let opened = opened.await;
+            #[cfg(windows)]
+            if let Ok(Ok(Some(window))) = (opened.as_ref())
+                .map(|opened| cx.update(|cx| opened.update(cx, |_, window, _| handle(window))))
+            {
+                bare(window);
+            }
             let mut slot = slot.borrow_mut();
             slot.opening = false;
             match opened {

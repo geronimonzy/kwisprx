@@ -31,7 +31,7 @@ fn entry(program: &str, config: Option<&Path>) -> String {
         exec.push_str(&quote(&config.to_string_lossy()));
     }
     format!(
-        "[Desktop Entry]\nType=Application\nName={}\nComment=Диктовка голосом\n\
+        "[Desktop Entry]\nType=Application\nName={}\nComment=Voice dictation\n\
          Icon=kwispr-live\nExec={exec} --background\nTerminal=false\nNoDisplay=true\n",
         instance::title()
     )

@@ -1,5 +1,6 @@
 //! StatusNotifierItem tray icon; runs on ksni's own thread next to the GPUI loop.
 
+use crate::lang::tr;
 use std::path::{Path, PathBuf};
 
 use ksni::{
@@ -45,6 +46,8 @@ pub enum Icon {
 /// What the tray shows; the app pushes a new one whenever it differs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
+    /// The language of the menu, so that a new one makes a new menu.
+    pub russian: bool,
     pub icon: Icon,
     pub status: String,
     pub activity: Activity,
@@ -54,8 +57,6 @@ pub struct View {
     pub models: Vec<(String, String)>,
     /// The one in use or on its way.
     pub model: Option<String>,
-    /// What there is to say about a newer version.
-    pub update: Option<String>,
     /// A recording without text can be sent again.
     pub retry: bool,
     /// There is a text to copy.
@@ -68,17 +69,25 @@ pub struct Tray {
     view: View,
 }
 
-const MODES: [(Profanity, &str); 3] = [
-    (Profanity::Off, "Оставлять"),
-    (Profanity::Remove, "Убирать"),
-    (Profanity::Mask, "Закрывать звёздочками"),
-];
+fn modes() -> [(Profanity, &'static str); 3] {
+    [
+        (Profanity::Off, tr("Keep", "Оставлять")),
+        (Profanity::Remove, tr("Remove", "Убирать")),
+        (
+            Profanity::Mask,
+            tr("Mask with asterisks", "Закрывать звёздочками"),
+        ),
+    ]
+}
 
 impl Tray {
     fn send(&self, event: Event) {
         let _ = self.sender.unbounded_send(event);
     }
 }
+
+/// The icon while it is there.
+pub type Shown = Handle<Tray>;
 
 impl ksni::Tray for Tray {
     fn id(&self) -> String {
@@ -128,9 +137,9 @@ impl ksni::Tray for Tray {
             ksni::MenuItem::Separator,
             StandardItem {
                 label: if recording {
-                    "Закончить диктовку"
+                    tr("Finish dictation", "Закончить диктовку")
                 } else {
-                    "Начать диктовку"
+                    tr("Start dictation", "Начать диктовку")
                 }
                 .into(),
                 enabled: self.view.activity != Activity::Finishing,
@@ -139,7 +148,7 @@ impl ksni::Tray for Tray {
             }
             .into(),
             StandardItem {
-                label: "Отменить".into(),
+                label: tr("Cancel", "Отменить").into(),
                 icon_name: "dialog-cancel".into(),
                 visible: self.view.activity != Activity::Idle,
                 activate: Box::new(|this: &mut Self| this.send(Event::Input(Input::Cancel))),
@@ -147,7 +156,11 @@ impl ksni::Tray for Tray {
             }
             .into(),
             StandardItem {
-                label: "Скопировать последнюю расшифровку".into(),
+                label: tr(
+                    "Copy the last transcript",
+                    "Скопировать последнюю расшифровку",
+                )
+                .into(),
                 icon_name: "edit-copy".into(),
                 enabled: self.view.last,
                 activate: Box::new(|this: &mut Self| this.send(Event::CopyLast)),
@@ -155,7 +168,7 @@ impl ksni::Tray for Tray {
             }
             .into(),
             StandardItem {
-                label: "Повторить последнюю запись".into(),
+                label: tr("Retry the last recording", "Повторить последнюю запись").into(),
                 icon_name: "view-refresh".into(),
                 visible: self.view.retry && self.view.activity == Activity::Idle,
                 activate: Box::new(|this: &mut Self| this.send(Event::Retry)),
@@ -164,7 +177,7 @@ impl ksni::Tray for Tray {
             .into(),
             ksni::MenuItem::Separator,
             SubMenu {
-                label: "Модель".into(),
+                label: tr("Model", "Модель").into(),
                 visible: !self.view.models.is_empty(),
                 submenu: vec![
                     RadioGroup {
@@ -197,7 +210,7 @@ impl ksni::Tray for Tray {
             }
             .into(),
             CheckmarkItem {
-                label: "Убирать слова-паразиты".into(),
+                label: tr("Remove filler words", "Убирать слова-паразиты").into(),
                 checked: self.view.fillers,
                 activate: Box::new(|this: &mut Self| {
                     this.view.fillers = !this.view.fillers;
@@ -207,18 +220,18 @@ impl ksni::Tray for Tray {
             }
             .into(),
             SubMenu {
-                label: "Мат".into(),
+                label: tr("Swearing", "Мат").into(),
                 submenu: vec![
                     RadioGroup {
-                        selected: MODES
+                        selected: modes()
                             .iter()
                             .position(|m| m.0 == self.view.profanity)
                             .unwrap_or(0),
                         select: Box::new(|this: &mut Self, index| {
-                            this.view.profanity = MODES[index].0;
+                            this.view.profanity = modes()[index].0;
                             this.send(Event::Change(Change::Profanity(this.view.profanity)));
                         }),
-                        options: MODES
+                        options: modes()
                             .iter()
                             .map(|(_, label)| RadioItem {
                                 label: (*label).into(),
@@ -233,29 +246,21 @@ impl ksni::Tray for Tray {
             .into(),
             ksni::MenuItem::Separator,
             StandardItem {
-                label: self.view.update.clone().unwrap_or_default(),
-                icon_name: "system-software-update".into(),
-                visible: self.view.update.is_some(),
-                activate: Box::new(|this: &mut Self| this.send(Event::ShowUpdate)),
-                ..Default::default()
-            }
-            .into(),
-            StandardItem {
-                label: "Расшифровать файл…".into(),
+                label: tr("Transcribe a file…", "Расшифровать файл…").into(),
                 icon_name: "document-open".into(),
                 activate: Box::new(|this: &mut Self| this.send(Event::ShowFiles)),
                 ..Default::default()
             }
             .into(),
             StandardItem {
-                label: "Настройки…".into(),
+                label: tr("Settings…", "Настройки…").into(),
                 icon_name: "configure".into(),
                 activate: Box::new(|this: &mut Self| this.send(Event::ShowSettings)),
                 ..Default::default()
             }
             .into(),
             StandardItem {
-                label: "Выход".into(),
+                label: tr("Quit", "Выход").into(),
                 icon_name: "application-exit".into(),
                 activate: Box::new(|this: &mut Self| this.send(Event::Quit)),
                 ..Default::default()

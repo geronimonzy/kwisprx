@@ -5,7 +5,6 @@
 use std::{
     fs,
     io::{self, Write as _},
-    os::unix::fs::OpenOptionsExt as _,
     path::{Path, PathBuf},
 };
 
@@ -13,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use speech_core::{Turn, voice};
 
 use crate::{
-    config::Config,
+    config::{self, Config},
     models::{
         self,
         catalog::{Catalog, VOICES},
@@ -75,11 +74,7 @@ impl Store {
 
     /// `voices.json` in the app's data directory.
     pub fn default_path() -> PathBuf {
-        std::env::var_os("XDG_DATA_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| crate::config::home().join(".local/share"))
-            .join("kwispr-live/voices.json")
+        crate::config::data_home().join("kwispr-live/voices.json")
     }
 
     fn read(&self) -> io::Result<Vec<Person>> {
@@ -115,10 +110,7 @@ impl Store {
         })?;
         let new = self.0.with_extension(format!("new-{}", std::process::id()));
         let _ = fs::remove_file(&new);
-        let written = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
+        let written = config::for_owner(fs::OpenOptions::new().write(true).create_new(true))
             .open(&new)
             .and_then(|mut file| file.write_all(&text).and_then(|()| file.sync_all()))
             .and_then(|()| fs::rename(&new, &self.0));
@@ -296,8 +288,6 @@ pub fn engine(catalog: Catalog) -> Loader {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt as _;
-
     use super::*;
 
     /// A print mostly along `axis`, `off` of it elsewhere.
@@ -328,8 +318,7 @@ mod tests {
         store.remember("катя", &heard(0)).unwrap();
         assert_eq!(store.names(), ["Катя", "Олег"]);
         let file = root.join("data/voices.json");
-        let mode = fs::metadata(&file).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        assert!(config::is_private(&file));
         assert_eq!(fs::read_dir(root.join("data")).unwrap().count(), 1);
         assert!(!format!("{:?}", heard(0)).contains('.'));
         for _ in 0..9 {

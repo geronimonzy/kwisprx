@@ -1,10 +1,9 @@
 # shellcheck shell=bash
-# Building and per-user installing of Kwispr Live, shared by install.sh and
-# setup-dev.sh. Sourced; the callers run with `set -e`. SOURCE is the repository.
+# Building and per-user installing of Kwispr Live. Sourced by setup-dev.sh, which
+# runs with `set -e`. SOURCE is the repository.
 
 LIVE_ORT=onnxruntime-linux-x64-1.32.0
 LIVE_ORT_URL=https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/$LIVE_ORT.tgz
-# The same pin as packaging/arch/PKGBUILD.in; tests/test_release_workflow.py compares them.
 LIVE_ORT_SHA256=bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503
 
 live_cache() {
@@ -22,11 +21,16 @@ live_release_dir() { # BACKEND
 
 live_build() { # SOURCE BACKEND(podman|host)
   if [[ $2 == host ]]; then
-    bash "$1/packaging/arch/live.sh" build "$1" "$(live_cache)"
+    local manifest="$1/realtime/Cargo.toml" target
+    target=$(live_cache)/realtime
+    CARGO_TARGET_DIR="$target" cargo build --release --locked --manifest-path "$manifest"
+    # Separately, so that the app itself is built without the native libraries.
+    CARGO_TARGET_DIR="$target" cargo build --release --locked --manifest-path "$manifest" \
+      -p speech-core --features vulkan --bin kwispr-engine
   else
     "$1/realtime/build-in-podman.sh" build --release --locked
     # Separately, so that the app itself is built without the native libraries.
-    "$1/realtime/build-in-podman.sh" build --release --locked -p speech-core --features transcribe-cpp --bin kwispr-engine
+    "$1/realtime/build-in-podman.sh" build --release --locked -p speech-core --features vulkan --bin kwispr-engine
   fi
 }
 

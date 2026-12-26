@@ -1,11 +1,13 @@
-//! The «Модель» surface of the main view and the models page behind it.
+//! The “The model” surface of the main view and the models page behind it.
 
 use super::*;
+use crate::lang::{decimal, tr};
+use crate::trf;
 use crate::{
     app::ModelAction,
     models::{
         Row, Status,
-        catalog::{DEFAULT, REFINER},
+        catalog::{GIGAAM, REFINER, knows},
         download::bytes_text,
     },
 };
@@ -15,17 +17,20 @@ use speech_core::device;
 /// Words for the two kinds of model.
 pub(super) fn trait_of(live: bool) -> &'static str {
     if live {
-        "Текст сразу, пока говоришь"
+        tr("Text appears while you speak", "Текст сразу, пока говоришь")
     } else {
-        "Текст после отпускания"
+        tr(
+            "Text appears after you release the key",
+            "Текст после отпускания",
+        )
     }
 }
 
 fn remaining(seconds: u64) -> String {
     match seconds {
-        0..=89 => format!("ещё {seconds} с"),
-        90..=5399 => format!("ещё {} мин", seconds.div_ceil(60)),
-        _ => format!("ещё {} ч", seconds.div_ceil(3600)),
+        0..=89 => trf!("{seconds} s left", "ещё {seconds} с"),
+        90..=5399 => trf!("{} min left", "ещё {} мин", seconds.div_ceil(60)),
+        _ => trf!("{} h left", "ещё {} ч", seconds.div_ceil(3600)),
     }
 }
 
@@ -33,7 +38,7 @@ fn remaining(seconds: u64) -> String {
 fn speed_text(bytes: u64) -> String {
     let megabytes = bytes as f64 / 1e6;
     if (1.0..10.0).contains(&megabytes) {
-        format!("{megabytes:.1} МБ").replace('.', ",")
+        decimal(trf!("{megabytes:.1} MB", "{megabytes:.1} МБ"))
     } else {
         bytes_text(bytes)
     }
@@ -41,12 +46,20 @@ fn speed_text(bytes: u64) -> String {
 
 /// The line under a row's description: size and languages, or what is going on.
 pub(super) fn meta(row: &Row) -> (String, bool) {
-    let of = |done: u64| format!("{} из {}", bytes_text(done), bytes_text(row.size));
+    let of = |done: u64| {
+        trf!(
+            "{} of {}",
+            "{} из {}",
+            bytes_text(done),
+            bytes_text(row.size)
+        )
+    };
     match &row.status {
         Status::Loading { done, total, speed } => {
             let mut text = of(*done);
             if *speed > 0 {
-                text += &format!(
+                text += &trf!(
+                    " · {}/s · {}",
                     " · {}/с · {}",
                     speed_text(*speed),
                     remaining(total.saturating_sub(*done) / speed)
@@ -54,13 +67,33 @@ pub(super) fn meta(row: &Row) -> (String, bool) {
             }
             (text, false)
         }
-        Status::Queued => ("В очереди: сначала докачается предыдущая".into(), false),
-        Status::Paused { done } => (format!("Пауза · скачано {}", of(*done)), false),
-        Status::Verifying => ("Проверяется контрольная сумма".into(), false),
-        Status::Checking => ("Проверяется файл на диске".into(), false),
+        Status::Queued => (
+            tr(
+                "In the queue: the previous download finishes first",
+                "В очереди: сначала докачается предыдущая",
+            )
+            .into(),
+            false,
+        ),
+        Status::Paused { done } => (
+            trf!("Paused · {} downloaded", "Пауза · скачано {}", of(*done)),
+            false,
+        ),
+        Status::Verifying => (
+            tr("Verifying the checksum", "Проверяется контрольная сумма").into(),
+            false,
+        ),
+        Status::Checking => (
+            tr("Checking the file on disk", "Проверяется файл на диске").into(),
+            false,
+        ),
         Status::Failed { message, .. } => (message.clone(), true),
         Status::Foreign => (
-            "На диске лежит другой файл с этим именем. Он не тронут.".into(),
+            tr(
+                "There is a different file with this name on disk. It was left alone.",
+                "На диске лежит другой файл с этим именем. Он не тронут.",
+            )
+            .into(),
             true,
         ),
         // The button names the size.
@@ -103,9 +136,9 @@ fn badge(live: bool, colors: Palette) -> gpui::Div {
             colors.muted
         })
         .child(if live {
-            "сразу"
+            tr("while you speak", "сразу")
         } else {
-            "после отпускания"
+            tr("after release", "после отпускания")
         })
 }
 
@@ -198,7 +231,7 @@ impl Settings {
         if self.deleting.as_deref() == Some(id) {
             let keep = self.button(
                 format!("keep-{id}"),
-                "Оставить",
+                tr("Keep", "Оставить"),
                 Look::Plain,
                 colors,
                 cx,
@@ -207,7 +240,7 @@ impl Settings {
             let target = row.id.clone();
             let delete = self.button(
                 format!("confirm-{id}"),
-                format!("Удалить {}", bytes_text(row.size)),
+                trf!("Delete {}", "Удалить {}", bytes_text(row.size)),
                 Look::Primary,
                 colors,
                 cx,
@@ -220,7 +253,7 @@ impl Settings {
             return area.child(keep).child(delete);
         }
         if loading {
-            return area.child(status("Загружается в память…"));
+            return area.child(status(tr("Loading into memory…", "Загружается в память…")));
         }
         if active {
             return area.child(
@@ -234,14 +267,14 @@ impl Settings {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(colors.accent_text)
                     .child(div().size(px(8.)).rounded(px(4.)).bg(colors.coral))
-                    .child("Включена"),
+                    .child(tr("On", "Включена")),
             );
         }
         let cross = |this: &mut Self, cx: &mut Context<Self>| {
             this.act(
                 id,
                 "cancel",
-                "Отменить",
+                tr("Cancel", "Отменить"),
                 Look::Quiet,
                 ModelAction::Cancel,
                 colors,
@@ -250,12 +283,13 @@ impl Settings {
         };
         match &row.status {
             Status::Absent => {
-                let look = if id == DEFAULT {
+                let first = crate::spoken::suggested(&self.state.config.language)[0];
+                let look = if id == first {
                     Look::Primary
                 } else {
                     Look::Plain
                 };
-                let label = format!("Скачать {}", bytes_text(row.size));
+                let label = trf!("Download {}", "Скачать {}", bytes_text(row.size));
                 area.child(self.act(
                     id,
                     "download",
@@ -271,7 +305,7 @@ impl Settings {
                 let pause = self.act(
                     id,
                     "pause",
-                    "Пауза",
+                    tr("Pause", "Пауза"),
                     Look::Plain,
                     ModelAction::Pause,
                     colors,
@@ -282,9 +316,9 @@ impl Settings {
             Status::Paused { .. } | Status::Failed { .. } => {
                 let started = share(row).is_some();
                 let label = if started {
-                    "Продолжить"
+                    tr("Continue", "Продолжить")
                 } else {
-                    "Повторить"
+                    tr("Try again", "Повторить")
                 };
                 let again = self.act(
                     id,
@@ -302,13 +336,15 @@ impl Settings {
                 };
                 area.child(again)
             }
-            Status::Verifying | Status::Checking => area.child(status("Проверка…")),
+            Status::Verifying | Status::Checking => {
+                area.child(status(tr("Verifying…", "Проверка…")))
+            }
             Status::Foreign => area,
             Status::Installed => {
                 let target = row.id.clone();
                 let remove = self.button(
                     format!("delete-{id}"),
-                    "Удалить",
+                    tr("Delete", "Удалить"),
                     Look::Quiet,
                     colors,
                     cx,
@@ -322,7 +358,7 @@ impl Settings {
                 let choose = self.act(
                     id,
                     "choose",
-                    "Выбрать",
+                    tr("Choose", "Выбрать"),
                     Look::Plain,
                     ModelAction::Choose,
                     colors,
@@ -345,16 +381,12 @@ impl Settings {
             !self.state.config.remote.enabled && self.current().is_some_and(|c| c.id == row.id);
         let (mut line, mut bad) = meta(row);
         if self.deleting.as_deref() == Some(&row.id) {
-            (line, bad) = if row.kde {
-                ("Эту модель использует KDE Whisper!".into(), true)
-            } else {
-                (
-                    "Скачать её заново можно будет в любой момент.".into(),
-                    false,
-                )
-            };
-        } else if row.kde && row.status == Status::Installed {
-            line += " · используется KDE Whisper";
+            line = tr(
+                "You can download it again at any time.",
+                "Скачать её заново можно будет в любой момент.",
+            )
+            .into();
+            bad = false;
         }
         let actions = self.actions(row, colors, cx);
         let progress =
@@ -431,7 +463,7 @@ impl Settings {
             .children(progress)
     }
 
-    fn heading(colors: Palette, title: &'static str) -> gpui::Div {
+    fn heading(colors: Palette, title: impl Into<SharedString>) -> gpui::Div {
         div()
             .px(px(SIDE + 14.))
             .pt(px(14.))
@@ -440,7 +472,7 @@ impl Settings {
             .line_height(px(16.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(colors.muted)
-            .child(title)
+            .child(title.into())
     }
 
     fn notice_line(&self, colors: Palette) -> Option<gpui::Div> {
@@ -483,7 +515,7 @@ impl Settings {
     /// The page with the whole catalogue.
     pub(super) fn models_page(&mut self, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
         let back = self.back_button(colors, cx);
-        let header = page_header(back, "Модели");
+        let header = page_header(back, tr("Models", "Модели"));
 
         let rows = self.state.models.clone();
         let current = self.current().map(|r| r.id.clone());
@@ -501,23 +533,70 @@ impl Settings {
                     .px(px(SIDE + 14.))
                     .pb(px(4.))
                     .child(
-                        "Чтобы диктовать, нужна модель. Начните с GigaAM-v4: \
-                         она работает без видеокарты и без интернета.",
+                        tr("You need a model to dictate. Pick the language you speak and download the suggested one. It works without the internet afterwards.", "Чтобы диктовать, нужна модель. Начните с GigaAM-v4: \
+                         она работает без видеокарты и без интернета."),
                     )
                     .into_any_element(),
             );
         }
+        let language = self.state.config.language.clone();
+        let spoken = self.spoken(Menu::SpokenOfModels, colors, cx);
+        list.push(
+            div()
+                .flex_shrink_0()
+                .mx(px(SIDE))
+                .mb(px(6.))
+                .px(px(14.))
+                .min_h(px(BUTTON_HEIGHT))
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(tr("I speak", "Я говорю"))
+                .child(spoken)
+                .into_any_element(),
+        );
         let current = current.filter(|_| !self.state.config.remote.enabled);
         for row in rows.iter().filter(|r| Some(&r.id) == current.as_ref()) {
             push(self, &mut list, row, cx);
         }
-        // Beside the model in use, or in its place when it is the choice.
+        let suggested = crate::spoken::suggested(&language);
+        let first: Vec<_> = suggested
+            .iter()
+            .filter_map(|id| rows.iter().find(|r| r.id == *id))
+            .filter(|r| Some(&r.id) != current.as_ref())
+            .collect();
+        let title = if language == crate::spoken::SEVERAL {
+            tr(
+                "SUGGESTED FOR SEVERAL LANGUAGES",
+                "СОВЕТУЕМ ДЛЯ НЕСКОЛЬКИХ ЯЗЫКОВ",
+            )
+            .into()
+        } else {
+            let name = crate::spoken::title(&language).to_uppercase();
+            trf!("SUGGESTED FOR {name}", "СОВЕТУЕМ · {name}")
+        };
+        list.push(Self::heading(colors, title).into_any_element());
+        for row in first {
+            push(self, &mut list, row, cx);
+        }
+        let heading = tr("ANOTHER WAY", "ДРУГОЙ СПОСОБ");
+        list.push(Self::heading(colors, heading).into_any_element());
         list.push(self.api_row(colors, cx).into_any_element());
-        for (live, title) in [(true, "ТЕКСТ СРАЗУ"), (false, "ТЕКСТ ПОСЛЕ ОТПУСКАНИЯ")]
-        {
+        // Not shown yet; the ones for other languages are folded away with the older ones.
+        let rest =
+            |r: &&Row| !suggested.contains(&r.id.as_str()) && Some(&r.id) != current.as_ref();
+        let folded = |r: &Row| r.more || !knows(&r.speaks, &language);
+        for (live, title) in [
+            (true, tr("TEXT WHILE YOU SPEAK", "ТЕКСТ СРАЗУ")),
+            (
+                false,
+                tr("TEXT AFTER YOU RELEASE THE KEY", "ТЕКСТ ПОСЛЕ ОТПУСКАНИЯ"),
+            ),
+        ] {
             let section: Vec<_> = rows
                 .iter()
-                .filter(|r| !r.more && r.live == live && Some(&r.id) != current.as_ref())
+                .filter(rest)
+                .filter(|r| !folded(r) && r.live == live)
                 .collect();
             if section.is_empty() {
                 continue;
@@ -528,16 +607,13 @@ impl Settings {
             }
         }
         // What is installed or being fetched is never folded away.
-        let more: Vec<_> = rows
-            .iter()
-            .filter(|r| r.more && Some(&r.id) != current.as_ref())
-            .collect();
+        let more: Vec<_> = rows.iter().filter(rest).filter(|r| folded(r)).collect();
         if !more.is_empty() {
             let open = self.more;
             let label = if open {
-                "Ещё модели ▲".to_string()
+                tr("More models ▲", "Ещё модели ▲").to_string()
             } else {
-                format!("Ещё модели ({}) ▼", more.len())
+                trf!("More models ({}) ▼", "Ещё модели ({}) ▼", more.len())
             };
             let toggle = self.button(
                 "more".into(),
@@ -589,21 +665,20 @@ impl Settings {
         let cards = devices.iter().any(|d| d.class != device::Class::Processor);
         let model = self.current().cloned();
         let (mut line, bad) = match &listed {
-            None => ("Смотрю, что есть в этом компьютере…".into(), false),
+            None => (tr("Looking at what this computer has…", "Смотрю, что есть в этом компьютере…").into(), false),
             Some(None) => (
-                if model.as_ref().is_some_and(|m| m.id == DEFAULT) {
-                    "Список устройств недоступен: движок не отвечает. GigaAM-v4 считает на процессоре."
-                } else {
-                    "Список устройств недоступен: движок распознавания не отвечает."
-                }
+                tr(
+                    "This copy comes without the speech engine: only GigaAM-v4 works, on the processor.",
+                    "Эта копия без движка распознавания: работает только GigaAM-v4, на процессоре.",
+                )
                 .into(),
-                true,
+                false,
             ),
             Some(Some(_)) => compute::line(&compute::View {
                 choice: &choice,
                 devices: &devices,
                 model: model.as_ref().map(|m| m.name.as_str()),
-                gigaam: model.as_ref().is_some_and(|m| m.id == DEFAULT),
+                gigaam: model.as_ref().is_some_and(|m| m.id == GIGAAM),
                 runs_on: self.state.runs_on.as_ref(),
                 note: self.state.note.as_deref(),
                 second: match &self.state.refine {
@@ -616,12 +691,12 @@ impl Settings {
         // With no card there is nothing to choose, unless one was chosen before.
         let chosen = matches!(choice, Choice::Card { .. });
         if matches!(&listed, Some(Some(_))) && !cards && !chosen {
-            line = "Видеокарта не найдена: все модели считает процессор.".into();
+            line = tr("Models run on the processor.", "Модели считает процессор.").into();
         }
         let list = (!devices.is_empty() && (cards || chosen)).then(|| {
             let found = choice.find(&devices);
             let mut choices = vec![(
-                "Автоматически".to_string(),
+                tr("Automatic", "Автоматически").to_string(),
                 choice == Choice::Auto,
                 Change::Compute(String::new()),
             )];
@@ -635,7 +710,11 @@ impl Settings {
             if let Choice::Card { name, .. } = &choice
                 && found.is_none()
             {
-                let absent = format!("{} (не найдена)", compute::saved_label(name));
+                let absent = trf!(
+                    "{} (not found)",
+                    "{} (не найдена)",
+                    compute::saved_label(name)
+                );
                 choices.push((absent, true, Change::Compute(choice.encode())));
             }
             let current = choices
@@ -662,7 +741,7 @@ impl Settings {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(div().child("Где считать"))
+                    .child(div().child(tr("Run models on", "Где считать")))
                     .child(
                         div()
                             .text_size(px(12.))
@@ -691,47 +770,65 @@ impl Settings {
             .as_ref()
             .and_then(|id| self.state.models.iter().find(|r| &r.id == id));
         let fetching = self.state.models.iter().find_map(|r| match r.status {
-            Status::Loading { done, total, .. } => Some(format!(
+            Status::Loading { done, total, .. } => Some(trf!(
+                "Downloading {}: {}%",
                 "Скачивается {}: {} %",
                 r.name,
                 done * 100 / total.max(1)
             )),
             _ => None,
         });
-        let name = shown
-            .or(loading)
-            .map_or("Модель не выбрана".to_string(), |r| {
-                r.name.clone()
-            });
+        let name = shown.or(loading).map_or(
+            tr("No model chosen", "Модель не выбрана").to_string(),
+            |r| r.name.clone(),
+        );
         let remote = &self.state.config.remote;
         let api = remote.enabled.then(|| {
             crate::remote::target(&remote.url).map_or_else(|_| remote.url.clone(), |t| t.host)
         });
         let name = match api {
-            Some(_) => "Через API".to_string(),
+            Some(_) => tr("Through an API", "Через API").to_string(),
             None => name,
         };
         let mut bad = false;
         let trait_line = if let Some(loading) = loading {
-            format!("Загружается {}…", loading.name)
+            trf!("Loading {}…", "Загружается {}…", loading.name)
         } else if let Some(notice) = &self.state.notice {
             bad = notice.bad;
             notice.text.clone()
         } else if let Some(fetching) = fetching {
             fetching
         } else if self.state.pending {
-            "Изменения начнут действовать после диктовки".into()
+            tr(
+                "Changes take effect after the dictation",
+                "Изменения начнут действовать после диктовки",
+            )
+            .into()
         } else if let Some(host) = &api {
-            format!("Записи отправляются на {host}")
+            trf!(
+                "Recordings are sent to {host}",
+                "Записи отправляются на {host}"
+            )
+        } else if let Some(shown) = shown.filter(|r| !knows(&r.speaks, &self.state.config.language))
+        {
+            trf!(
+                "Knows {}. Choose another model for your language.",
+                "Знает {}. Для вашего языка выберите другую модель.",
+                shown.languages
+            )
         } else if let Some(shown) = shown {
             trait_of(shown.live).into()
         } else {
-            "Скачайте модель, чтобы диктовать".into()
+            tr(
+                "Download a model to start dictating",
+                "Скачайте модель, чтобы диктовать",
+            )
+            .into()
         };
         let label = if shown.or(loading).is_some() || api.is_some() {
-            "Сменить"
+            tr("Change", "Сменить")
         } else {
-            "Выбрать модель"
+            tr("Choose a model", "Выбрать модель")
         };
         let look = if shown.or(loading).is_some() {
             Look::Plain
@@ -767,7 +864,7 @@ impl Settings {
                                     .text_size(px(12.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(colors.muted)
-                                    .child("МОДЕЛЬ"),
+                                    .child(tr("MODEL", "МОДЕЛЬ")),
                             )
                             .child(
                                 div()
@@ -852,41 +949,89 @@ pub(super) fn faded_end(scroll: impl IntoElement, colors: Palette) -> gpui::Div 
 
 /// What stands under the switch of the second pass: its words, and whether they are a
 /// complaint.
-fn refine_hint(
-    on: bool,
-    selected: Option<&str>,
-    full: &Row,
-    state: &refine::State,
-    slow: bool,
-) -> (String, bool) {
-    let mut text = "Текст станет точнее и появится чуть позже.".to_string();
+fn refine_hint(on: bool, full: &Row, state: &refine::State, slow: bool) -> (String, bool) {
+    let mut text = tr(
+        "The text gets more accurate and appears a little later.",
+        "Текст станет точнее и появится чуть позже.",
+    )
+    .to_string();
     if slow {
         text =
-            "Текст станет точнее. Без отдельной видеокарты его придётся заметно подождать.".into();
-    }
-    if selected != Some(DEFAULT) {
-        return (format!("{text} Работает с моделью GigaAM-v4."), false);
+            tr("The text gets more accurate. Without a graphics card you will wait noticeably longer for it.", "Текст станет точнее. Без отдельной видеокарты его придётся заметно подождать.").into();
     }
     if full.status == Status::Installed {
         return match state {
-            refine::State::Failed(why) if on => (format!("{why}. Вставляется живой текст."), true),
-            refine::State::Loading if on => ("Модель для уточнения загружается…".into(), false),
+            refine::State::Failed(why) if on => (
+                trf!(
+                    "{why}. The live text is pasted.",
+                    "{why}. Вставляется живой текст."
+                ),
+                true,
+            ),
+            refine::State::Loading if on => (
+                tr(
+                    "The refining model is loading…",
+                    "Модель для уточнения загружается…",
+                )
+                .into(),
+                false,
+            ),
             _ => (text, false),
         };
     }
     if !on {
         let size = bytes_text(full.size);
-        return (format!("{text} Понадобится скачать ещё {size}."), false);
+        return (
+            trf!(
+                "{text} Needs another {size} download.",
+                "{text} Понадобится скачать ещё {size}."
+            ),
+            false,
+        );
     }
-    let of = |done: u64| format!("{} из {}", bytes_text(done), bytes_text(full.size));
+    let of = |done: u64| {
+        trf!(
+            "{} of {}",
+            "{} из {}",
+            bytes_text(done),
+            bytes_text(full.size)
+        )
+    };
     match &full.status {
-        Status::Loading { done, .. } => (format!("Скачивается модель: {}", of(*done)), false),
-        Status::Queued => ("Модель в очереди на скачивание.".into(), false),
-        Status::Paused { done } => (format!("Пауза · скачано {}", of(*done)), false),
-        Status::Verifying | Status::Checking => ("Модель проверяется…".into(), false),
+        Status::Loading { done, .. } => (
+            trf!(
+                "Downloading the model: {}",
+                "Скачивается модель: {}",
+                of(*done)
+            ),
+            false,
+        ),
+        Status::Queued => (
+            tr(
+                "The model is in the download queue.",
+                "Модель в очереди на скачивание.",
+            )
+            .into(),
+            false,
+        ),
+        Status::Paused { done } => (
+            trf!("Paused · {} downloaded", "Пауза · скачано {}", of(*done)),
+            false,
+        ),
+        Status::Verifying | Status::Checking => (
+            tr("Checking the model…", "Модель проверяется…").into(),
+            false,
+        ),
         Status::Failed { message, .. } => (message.clone(), true),
         Status::Foreign => (meta(full).0, true),
-        _ => ("Для этого нужна модель «GigaAM-v4 полная».".into(), false),
+        _ => (
+            tr(
+                "This needs the model “GigaAM-v4 full”.",
+                "Для этого нужна модель «GigaAM-v4 полная».",
+            )
+            .into(),
+            false,
+        ),
     }
 }
 
@@ -894,9 +1039,14 @@ impl Settings {
     /// The switch of the second pass, with the way to the model it needs.
     fn refinement(&mut self, colors: Palette, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let full = self.state.models.iter().find(|r| r.id == REFINER)?.clone();
+        // The second pass is GigaAM's and knows Russian.
+        if !knows(&full.speaks, &self.state.config.language) {
+            return None;
+        }
         let on = self.state.config.refine;
-        let selected = self.state.model.as_deref();
-        let applies = selected == Some(DEFAULT);
+        if self.state.model.as_deref() != Some(GIGAAM) {
+            return None;
+        }
         // Where the second pass runs, or would.
         let choice = Choice::parse(&self.state.config.compute);
         let devices = self.state.compute.iter().flatten().next();
@@ -905,33 +1055,33 @@ impl Settings {
             _ => devices.and_then(|d| choice.resolve(d)).map(|d| d.class),
         };
         let slow = class.is_some_and(compute::slow);
-        let (hint, bad) = refine_hint(on, selected, &full, &self.state.refine, slow);
+        let (hint, bad) = refine_hint(on, &full, &self.state.refine, slow);
         let switch = self.switch("refine", on, colors, cx, |on| {
             Event::Change(Change::Refine(on))
         });
-        let fetch = (on && applies)
+        let fetch = on
             .then(|| match &full.status {
                 Status::Absent => Some((
                     "download",
-                    format!("Скачать {}", bytes_text(full.size)),
+                    trf!("Download {}", "Скачать {}", bytes_text(full.size)),
                     Look::Primary,
                     ModelAction::Download as fn(String) -> ModelAction,
                 )),
                 Status::Loading { .. } => Some((
                     "pause",
-                    "Пауза".into(),
+                    tr("Pause", "Пауза").into(),
                     Look::Plain,
                     ModelAction::Pause as _,
                 )),
                 Status::Queued => Some((
                     "cancel",
-                    "Отменить".into(),
+                    tr("Cancel", "Отменить").into(),
                     Look::Quiet,
                     ModelAction::Cancel as _,
                 )),
                 Status::Paused { .. } | Status::Failed { .. } => Some((
                     "download",
-                    "Продолжить".into(),
+                    tr("Continue", "Продолжить").into(),
                     Look::Plain,
                     ModelAction::Download as _,
                 )),
@@ -957,7 +1107,10 @@ impl Settings {
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(div().child("Уточнять текст после отпускания"))
+                        .child(div().child(tr(
+                            "Refine the text after release",
+                            "Уточнять текст после отпускания",
+                        )))
                         .child(
                             div()
                                 .text_size(px(12.))
@@ -1002,8 +1155,8 @@ mod tests {
 
     #[test]
     fn time_left_is_said_in_one_unit() {
-        assert_eq!(remaining(5), "ещё 5 с");
-        assert_eq!(remaining(200), "ещё 4 мин");
-        assert_eq!(remaining(7000), "ещё 2 ч");
+        assert_eq!(remaining(5), "5 s left");
+        assert_eq!(remaining(200), "4 min left");
+        assert_eq!(remaining(7000), "2 h left");
     }
 }

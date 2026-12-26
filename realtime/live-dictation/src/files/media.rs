@@ -1,11 +1,12 @@
 //! What a file holds, by ffprobe, and one of its sound tracks as samples, by ffmpeg,
 //! read as it is decoded: an hour of sound never has to be in memory at once.
 
+use crate::lang::tr;
 use std::{
     ffi::{OsStr, OsString},
     io::Read,
     path::Path,
-    process::{Child, ChildStdout, Command, Stdio},
+    process::{Child, ChildStdout, Stdio},
 };
 
 const RATE: u32 = speech_core::SAMPLE_RATE;
@@ -22,10 +23,23 @@ pub enum Error {
 impl Error {
     pub fn message(&self) -> &'static str {
         match self {
-            Self::NoFfmpeg => "Не найден ffmpeg. Установите пакет ffmpeg и повторите.",
-            Self::Unreadable => "Файл не читается: он повреждён или это не аудио и не видео.",
-            Self::NoAudio => "В файле нет звуковой дорожки.",
-            Self::Damaged => "Файл повреждён: звук не удалось прочитать до конца.",
+            Self::NoFfmpeg if cfg!(windows) => tr(
+                "This needs ffmpeg. Install it with “winget install ffmpeg” and restart the app.",
+                "Для этого нужен ffmpeg. Установите его командой «winget install ffmpeg» и перезапустите приложение.",
+            ),
+            Self::NoFfmpeg => tr(
+                "ffmpeg was not found. Install ffmpeg and try again.",
+                "Не найден ffmpeg. Установите пакет ffmpeg и повторите.",
+            ),
+            Self::Unreadable => tr(
+                "The file cannot be read: it is damaged, or it is not audio or video.",
+                "Файл не читается: он повреждён или это не аудио и не видео.",
+            ),
+            Self::NoAudio => tr("The file has no sound.", "В файле нет звуковой дорожки."),
+            Self::Damaged => tr(
+                "The file is damaged: the sound could not be read to the end.",
+                "Файл повреждён: звук не удалось прочитать до конца.",
+            ),
         }
     }
 }
@@ -70,7 +84,7 @@ fn spawn_error(error: &std::io::Error) -> Error {
 }
 
 pub fn probe(tools: &Tools, path: &Path) -> Result<Info, Error> {
-    let output = Command::new(&tools.ffprobe)
+    let output = speech_core::command(&tools.ffprobe)
         .args(["-v", "quiet"])
         .args(PROTOCOLS)
         .args([
@@ -127,7 +141,7 @@ pub struct Decoder {
 impl Decoder {
     /// Mono samples of sound track `track`, counted from 0; a video is not looked at.
     pub fn open(ffmpeg: &OsStr, path: &Path, track: usize) -> Result<Self, Error> {
-        let mut child = Command::new(ffmpeg)
+        let mut child = speech_core::command(ffmpeg)
             .args(["-v", "quiet", "-nostdin"])
             .args(PROTOCOLS)
             .arg("-i")

@@ -1,4 +1,4 @@
-//! Cleans dictated Russian text: removes filler words and obscene words.
+//! Cleans dictated English and Russian text: removes filler words and obscene words.
 //!
 //! Pure functions, std only, no I/O.
 //!
@@ -15,6 +15,7 @@
 //! for a shorter one (a comma or a trailing filler can change), so the caller
 //! has to be able to replace the text it already typed.
 
+mod english;
 mod fillers;
 mod profanity;
 mod terms;

@@ -1,16 +1,15 @@
-//! The models this app offers: `catalog.json`, pinned by revision and SHA-256. It is built from
-//! `models/local-stt-catalog.json` (the models that know Russian) plus two of our own: the live
-//! GigaAM-v4, which lives inside the public ParaSlov APK and is taken from it by byte ranges,
-//! and the full GigaAM-v4, which the older engine of the shared catalogue cannot run.
+//! The models this app offers: `catalog.json`, pinned by revision and SHA-256. The live
+//! GigaAM-v4 is made by `scripts/export-gigaam.py` and taken out of its zip by byte ranges.
 
 use std::path::Path;
 
 use serde::Deserialize;
 
-/// The model that is recommended and needs neither a GPU nor the engine.
+/// The live GigaAM-v4. It needs neither a graphics card nor the engine, so it is also what
+/// is left when the engine fails.
+pub const GIGAAM: &str = "gigaam-v4";
 /// The model of the second pass: GigaAM-v4 without streaming.
 pub const REFINER: &str = "gigaam-v4-e2e-rnnt";
-pub const DEFAULT: &str = "gigaam-v4";
 /// Tells who speaks in a file; a helper, not a model to dictate with.
 pub const DIARIZER: &str = "nemotron-3-diarization";
 /// The voice prints by which known people are told; an ONNX file, loaded by the app itself.
@@ -57,20 +56,43 @@ impl Part {
     }
 }
 
+/// A text for the settings: the same in both languages, or one for each.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(untagged)]
+pub enum Text {
+    #[default]
+    None,
+    Same(String),
+    Both {
+        en: String,
+        ru: String,
+    },
+}
+
+impl Text {
+    pub fn get(&self) -> &str {
+        match self {
+            Self::None => "",
+            Self::Same(text) => text,
+            Self::Both { en, ru } => crate::lang::tr(en, ru),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Model {
     /// The slug of `kwispr-models.py`.
     pub id: String,
-    pub name: String,
+    pub name: Text,
     pub group: Group,
     pub live: bool,
     pub kind: Kind,
-    pub description: String,
-    pub languages: String,
-    /// Language code asked of a GGUF model.
-    #[serde(default)]
-    pub language: String,
+    pub description: Text,
+    /// The languages in words.
+    pub languages: Text,
+    /// Their codes; none if the model knows nearly all of them.
+    pub speaks: Vec<String>,
     #[serde(default)]
     pub memory_mib: u32,
     /// The repository commit the file is taken from; the tests compare it.
@@ -86,6 +108,18 @@ impl Model {
     pub fn download_size(&self) -> u64 {
         self.parts.iter().map(Part::download_size).sum()
     }
+
+    /// Whether it recognizes the language chosen in the settings.
+    pub fn knows(&self, language: &str) -> bool {
+        knows(&self.speaks, language)
+    }
+}
+
+/// Whether a model with this list of languages recognizes `language`.
+pub fn knows(speaks: &[String], language: &str) -> bool {
+    speaks.is_empty()
+        || language == crate::spoken::SEVERAL && speaks.len() > 1
+        || speaks.iter().any(|code| code == language)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -137,6 +171,27 @@ impl Catalog {
         self.models.iter().find(|m| m.id == id)
     }
 
+    /// The chosen model if it can be used, else the best one that can: for the language first.
+    pub fn best(
+        &self,
+        chosen: &str,
+        language: &str,
+        usable: impl Fn(&Model) -> bool,
+    ) -> Option<&Model> {
+        (self.get(chosen).filter(|model| usable(model)))
+            .or_else(|| self.speaking(language, &usable))
+            .or_else(|| self.models.iter().find(|model| usable(model)))
+    }
+
+    /// The best usable model that knows the language.
+    pub fn speaking(&self, language: &str, usable: impl Fn(&Model) -> bool) -> Option<&Model> {
+        crate::spoken::suggested(language)
+            .into_iter()
+            .filter_map(|id| self.get(id))
+            .chain(&self.models)
+            .find(|model| model.knows(language) && usable(model))
+    }
+
     pub fn helper(&self, id: &str) -> Option<&Model> {
         self.helpers.iter().find(|m| m.id == id)
     }
@@ -146,43 +201,8 @@ impl Catalog {
 mod tests {
     use super::*;
 
-    /// The full GigaAM-v4: only this engine runs it, so the shared catalogue does not have it.
+    /// The full GigaAM-v4.
     const OWN: &str = "gigaam-v4-e2e-rnnt";
-
-    /// The other GGUF entries are those of the shared catalogue: same revision, file and
-    /// checksum, so that either program sees what the other installed.
-    #[test]
-    fn matches_the_shared_catalogue() {
-        let shared: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../models/local-stt-catalog.json"))
-                .unwrap();
-        let shared = shared["models"].as_array().unwrap();
-        let ours = Catalog::bundled();
-        let russian = shared
-            .iter()
-            .filter(|m| m["languages"].as_array().unwrap().iter().any(|l| l == "ru"));
-        let gguf = ours
-            .models
-            .iter()
-            .filter(|m| m.kind == Kind::Gguf && m.id != OWN);
-        assert_eq!(russian.count(), gguf.clone().count());
-        for model in gguf {
-            let theirs = shared.iter().find(|m| m["slug"] == *model.id).unwrap();
-            assert_eq!(theirs["revision"], *model.revision);
-            assert_eq!(theirs["capabilities"]["streaming"], model.live);
-            let file = theirs["files"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|f| f["quant"] == theirs["default_quant"])
-                .unwrap();
-            let part = &model.parts[0];
-            assert_eq!(file["filename"], *part.name);
-            assert_eq!(file["sha256"], *part.sha256);
-            assert_eq!(file["size_bytes"], part.size);
-        }
-        assert_eq!(ours.models[0].id, DEFAULT);
-    }
 
     #[test]
     fn the_diarizer_is_a_pinned_helper_and_not_a_model() {
@@ -201,9 +221,10 @@ mod tests {
     #[test]
     fn full_gigaam_v4_is_offered_beside_the_live_one() {
         let ours = Catalog::bundled();
+        assert_eq!(ours.models[0].id, GIGAAM);
         let full = ours.get(OWN).unwrap();
         assert!(!full.live && full.group == Group::Main);
-        assert_ne!(full.name, ours.get(DEFAULT).unwrap().name);
+        assert_ne!(full.name.get(), ours.get(GIGAAM).unwrap().name.get());
         assert_eq!(full.revision, "442d9ac7b0e71f6db48ad8021600a51bf48509c8");
         assert!(full.urls.iter().all(|url| url.contains(&full.revision)));
         let [part] = full.parts.as_slice() else {

@@ -6,6 +6,8 @@
 //!
 //! CUDA 13 itself is the system's.
 
+use crate::lang::tr;
+use crate::trf;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -39,7 +41,12 @@ const SYSTEM: [&str; 2] = ["libcudart.so.13", "libcublas.so.13"];
 const DRIVER: &str = "/proc/driver/nvidia/gpus";
 
 /// Why a card that was tried is not used, in the user's words.
-pub const FAILED: &str = "CUDA не запустилась, подробности в журнале";
+pub fn failed() -> &'static str {
+    tr(
+        "CUDA did not start; see the log for details",
+        "CUDA не запустилась, подробности в журнале",
+    )
+}
 
 /// A live step takes milliseconds; a card that is silent this long is given up.
 const HUNG: Duration = Duration::from_secs(10);
@@ -121,6 +128,13 @@ fn missing_file(component: &Path) -> Option<String> {
         .find(|file| !component.join(file).is_file())
 }
 
+/// The component exists for Linux only.
+#[cfg(windows)]
+fn loadable(_: &str) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
 fn loadable(library: &str) -> bool {
     let Ok(name) = std::ffi::CString::new(library) else {
         return false;
@@ -146,19 +160,31 @@ fn decide(
     };
     let Some(card) = find(cards, pci, uuid) else {
         return Cuda::Blocked(if name.contains("NVIDIA") {
-            "драйвер NVIDIA не показывает выбранную карту".into()
+            tr(
+                "the NVIDIA driver does not list the chosen card",
+                "драйвер NVIDIA не показывает выбранную карту",
+            )
+            .into()
         } else {
-            "на видеокартах AMD и Intel он не работает, нужна NVIDIA".into()
+            tr(
+                "it does not work on AMD and Intel cards, only on NVIDIA",
+                "на видеокартах AMD и Intel он не работает, нужна NVIDIA",
+            )
+            .into()
         });
     };
     if let Some(file) = missing_file(&component) {
-        return Cuda::Blocked(format!(
+        return Cuda::Blocked(trf!(
+            "the NVIDIA add-on is missing: {}",
             "нет дополнения для NVIDIA, не хватает {}",
             component.join(file).display()
         ));
     }
     if let Some(library) = SYSTEM.iter().find(|l| !system(l)) {
-        return Cuda::Blocked(format!("не установлена CUDA 13, нет {library}"));
+        return Cuda::Blocked(trf!(
+            "CUDA 13 is not installed, {library} is missing",
+            "не установлена CUDA 13, нет {library}"
+        ));
     }
     Cuda::On(Target {
         card: card.clone(),
@@ -239,7 +265,8 @@ pub fn noted(session: Box<dyn StreamingSession>, note: &str) -> Box<dyn Streamin
     })
 }
 
-#[cfg(test)]
+// The driver's files are named by PCI addresses, which cannot be file names on Windows.
+#[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;
 
@@ -281,7 +308,7 @@ mod tests {
             assert_eq!(decide(&choice, component.clone(), &cards, all), Cuda::Off);
         }
         let amd = saved("0000:0c:00.0", "cc", "AMD Radeon");
-        for (choice, said) in [(&amd, "нужна NVIDIA"), (&second, "не хватает")] {
+        for (choice, said) in [(&amd, "only on NVIDIA"), (&second, "missing")] {
             match decide(choice, component.clone(), &cards, all) {
                 Cuda::Blocked(why) => assert!(why.contains(said), "{why}"),
                 other => panic!("{other:?}"),

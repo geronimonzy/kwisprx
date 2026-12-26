@@ -3,10 +3,14 @@
 use std::{
     fs::File,
     io::{BufRead as _, BufReader, Write as _},
-    os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
     time::Duration,
 };
+
+#[cfg(not(windows))]
+use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 
 use crate::{
     app::{Event, Sender},
@@ -18,8 +22,8 @@ use crate::{
 pub const COMMANDS: [&str; 6] = ["start", "stop", "toggle", "cancel", "settings", "quit"];
 
 fn runtime_path(name: &str) -> Result<PathBuf, String> {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(|dir| PathBuf::from(dir).join(name))
+    crate::config::runtime_home()
+        .map(|dir| dir.join(name))
         .ok_or_else(|| "XDG_RUNTIME_DIR is not set".into())
 }
 

@@ -1,6 +1,6 @@
 # text-cleanup
 
-Cleans dictated Russian text and writes spoken developer terms in Latin. Pure
+Cleans dictated Russian and English text and writes developer terms spoken in Russian in Latin. Pure
 Rust, std only, no I/O.
 
 ```rust
@@ -22,8 +22,9 @@ about 0.1-0.2 ms per 1000 characters.
 
 ## Rules
 
-A word is checked only if its chunk is Cyrillic letters and hyphens plus outer
-punctuation; URLs, numbers and Latin are never touched. "Set off" means a comma,
+English has rules of its own in `src/english.rs`: `um`, `uh`, `er` and the like go, `you know` goes
+when set off, and swearing is matched by stems. Below are the Russian ones. A word is checked only if
+its chunk is Cyrillic letters and hyphens plus outer punctuation; URLs and numbers are never touched. "Set off" means a comma,
 dash, colon or sentence border on both sides.
 
 - `э`, `ээ`, `мм`, `э-э` go, except as letter names or millimetres. A lone `эм`

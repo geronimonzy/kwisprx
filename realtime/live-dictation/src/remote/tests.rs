@@ -312,8 +312,6 @@ KWISPR_LANGUAGE=
 #[test]
 fn the_key_stays_in_a_private_file_and_old_files_load() {
     use crate::config::{self, Config};
-    use std::os::unix::fs::PermissionsExt as _;
-
     let path = std::env::temp_dir().join(format!("kwispr-remote-{}.toml", std::process::id()));
     std::fs::write(&path, "# mine\nhotkey = \"F9\"\n").unwrap();
     let old = Config::load(&path).unwrap();
@@ -323,8 +321,7 @@ fn the_key_stays_in_a_private_file_and_old_files_load() {
     config::persist(&path, &old, &new).unwrap();
     assert_eq!(Config::load(&path).unwrap(), new);
     assert!(std::fs::read_to_string(&path).unwrap().contains("# mine"));
-    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o600);
+    assert!(config::is_private(&path));
     assert!(!new.print().contains("sk-fake"));
     // Another setting changed afterwards keeps the table whole.
     let mut later = new.clone();

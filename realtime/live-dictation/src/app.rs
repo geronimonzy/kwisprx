@@ -1,5 +1,7 @@
 //! Runs the state machine on the GPUI loop and carries out its effects.
 
+use crate::lang::tr;
+use crate::trf;
 use std::{
     cell::Cell,
     path::PathBuf,
@@ -28,7 +30,7 @@ use crate::{
     hotkey, http, lan,
     models::{
         self, Library, Report,
-        catalog::{Catalog, DEFAULT, DIARIZER, Kind, REFINER, VOICES},
+        catalog::{Catalog, DIARIZER, GIGAAM, Kind, REFINER, VOICES},
         download,
     },
     options::{Change, Options},
@@ -41,7 +43,6 @@ use crate::{
     settings::{self, FileAction, Settings},
     state::{Activity, Effect, Input, Machine},
     theme, tray,
-    update::{self, Checked, Plan, Step},
     words::Vocabulary,
 };
 
@@ -92,20 +93,6 @@ pub enum Event {
     /// Throw away a config file that cannot be read.
     ResetSettings,
     ShowSettings,
-    /// The window on its update page.
-    ShowUpdate,
-    /// Time for the daily look for a newer version.
-    UpdateTick,
-    /// Look now; `true` when the user asked.
-    CheckUpdate(bool),
-    UpdateChecked(Checked),
-    /// Time to see again whether an update can go on by itself.
-    AutoUpdate,
-    /// The user agreed to the offered version.
-    InstallUpdate,
-    UpdateStep(Step),
-    /// Start the installed program in place of this one, `true` with its window.
-    Restart(bool),
     /// The last recognized text to the clipboard.
     CopyLast,
     CopyFailed(String),
@@ -156,8 +143,6 @@ const SILENT_SOURCE: Duration = Duration::from_secs(3);
 /// The microphone check turns itself off.
 const METER_LIMIT: Duration = Duration::from_secs(5);
 const METER_FRAME: Duration = Duration::from_millis(50);
-/// The app restarts by itself only after nobody has used it for this long.
-const UNUSED: Duration = Duration::from_secs(3 * 60);
 /// How long the compositor gets to focus a window that was asked for again.
 const RAISE: Duration = Duration::from_millis(300);
 
@@ -196,6 +181,8 @@ struct Dictation {
     compute: Option<Option<Vec<device::Info>>>,
     /// The device choice the models were last asked to load with.
     placed: String,
+    /// The language they were loaded for.
+    spoken: String,
     /// Where the GGUF model in use runs.
     runs_on: Option<device::Info>,
     /// Why the live model is not on the chosen card.
@@ -203,11 +190,10 @@ struct Dictation {
     /// The live recognizer's text of the dictation in its second pass, and when it began.
     second: Option<(u64, String, Instant)>,
     overlay: overlay::Controller,
-    tray: Option<ksni::blocking::Handle<tray::Tray>>,
+    tray: Option<tray::Shown>,
     paster: mpsc::Sender<Job>,
     history: History,
     /// When something last happened to a dictation.
-    dictated: Instant,
     capture: Option<(u64, Capture, Arc<AtomicBool>)>,
     quiet: Quiet,
     text: Text,
@@ -249,14 +235,6 @@ struct Dictation {
     tried: Option<(u64, String)>,
     /// Grows with every change of the overlay, so that an old timer cannot hide it.
     shown: u64,
-    /// The installation to update; `None` for a copy no updater covers.
-    install: Option<update::Install>,
-    update: update::Status,
-    /// An `AutoUpdate` is on its way.
-    waiting: bool,
-    /// Requests for the update page, and whether the latest window wish was one.
-    updates_asked: u64,
-    update_wanted: bool,
 }
 
 impl Dictation {
@@ -330,7 +308,7 @@ impl Dictation {
             let state = self.state();
             let shown = cx.update(|cx| {
                 window
-                    .update(cx, |settings, _, cx| settings.set(state, cx))
+                    .update(cx, |settings, window, cx| settings.set(state, window, cx))
                     .is_ok()
             });
             if !shown {
@@ -368,18 +346,42 @@ impl Dictation {
             Ok(key) => self.change(Change::ApiKey(key)),
             Err(error) => {
                 log::error!("cannot make a key: {error}");
-                self.save_error = Some(format!("Не удалось создать ключ ({error})"));
+                self.save_error = Some(trf!(
+                    "Could not create a key ({error})",
+                    "Не удалось создать ключ ({error})"
+                ));
             }
         }
     }
 
-    /// Moves the model to the newly chosen device. The second pass follows by itself:
-    /// its description holds the choice too.
+    /// Loads the model anew after the choice of another device or language. The second pass
+    /// follows by itself: its description holds the choice too.
     fn place(&mut self) {
-        if self.placed == self.options.active.compute {
+        let config = &self.options.active;
+        let moved = self.placed != config.compute;
+        let spoken = self.spoken != config.language;
+        if !moved && !spoken {
             return;
         }
-        self.placed.clone_from(&self.options.active.compute);
+        self.placed.clone_from(&config.compute);
+        self.spoken.clone_from(&config.language);
+        if spoken {
+            self.notice = None;
+            let model = self.loading.as_ref().or(self.model.as_ref());
+            let knows = model
+                .and_then(|id| self.library.catalog.get(id))
+                .is_some_and(|model| model.knows(&config.language));
+            if !knows && !config.remote.enabled {
+                // Another model that is there takes over; else the settings suggest one.
+                if let Some(id) = (self.library.speaking(&config.language)).map(|m| m.id.clone()) {
+                    self.choose(&id);
+                    return;
+                }
+            }
+            if !moved && !model.is_some_and(|id| self.is_gguf(id)) {
+                return;
+            }
+        }
         // The model on its way, else the remembered one, which may have failed to load.
         let api = (self.remote.on).map(|_| remote::local_id(&self.library, &self.options.active));
         let remembered = api
@@ -421,7 +423,7 @@ impl Dictation {
     fn keep_refiner(&mut self) {
         let wanted = (self.options.active.refine
             && !self.options.active.remote.enabled
-            && self.model.as_deref() == Some(DEFAULT)
+            && self.model.as_deref() == Some(GIGAAM)
             && self.library.installed(REFINER))
         .then(|| self.library.catalog.get(REFINER))
         .flatten()
@@ -499,33 +501,41 @@ impl Dictation {
     fn tray_view(&self) -> tray::View {
         let activity = self.machine.activity();
         let wanted = &self.options.wanted;
+        // Nothing is wrong yet: a model has only to be downloaded.
+        let new = !self.library.any();
         let broken = !self.hotkey_registered && self.hotkey_error.is_some()
             || self.file_error.is_some()
-            || self.model_ok == Some(false);
+            || self.model_ok == Some(false) && !new;
         let files = settings::files_summary(&self.files.items());
         let status = match (activity, &self.hotkey_error) {
-            (Activity::Recording, _) => "Идёт запись".into(),
+            (Activity::Recording, _) => tr("Recording", "Идёт запись").into(),
             (Activity::Finishing, _)
                 if self
                     .second
                     .as_ref()
                     .is_some_and(|(id, ..)| self.machine.refining(*id)) =>
             {
-                "Уточняю".into()
+                tr("Refining", "Уточняю").into()
             }
-            (Activity::Finishing, _) => "Распознаю".into(),
+            (Activity::Finishing, _) => tr("Transcribing", "Распознаю").into(),
             (_, Some(error)) if !self.hotkey_registered => error.clone(),
-            _ if self.file_error.is_some() => "Настройки повреждены".into(),
+            _ if self.file_error.is_some() => {
+                tr("Settings are damaged", "Настройки повреждены").into()
+            }
             _ if files.is_some() => files.clone().unwrap_or_default(),
             _ => match self.model_ok {
-                None => "Загрузка модели".into(),
-                Some(false) => "Модель не готова".into(),
-                Some(true) => format!(
+                None => tr("Loading the model", "Загрузка модели").into(),
+                Some(false) if new => {
+                    tr("Download a model to start", "Скачайте модель, чтобы начать").into()
+                }
+                Some(false) => tr("The model is not ready", "Модель не готова").into(),
+                Some(true) => trf!(
+                    "Ready: {} ({})",
                     "Готово: {} ({})",
                     wanted.hotkey,
                     match wanted.mode {
-                        Mode::Hold => "удерживать",
-                        Mode::Toggle => "по нажатию",
+                        Mode::Hold => tr("hold", "удерживать"),
+                        Mode::Toggle => tr("press", "по нажатию"),
                     }
                 ),
             },
@@ -538,23 +548,27 @@ impl Dictation {
             Activity::Idle => tray::Icon::Ready,
         };
         tray::View {
+            russian: crate::lang::russian(),
             icon,
             status,
             activity,
             fillers: wanted.fillers,
             profanity: wanted.profanity,
-            update: self.update.menu_label(),
             models: self
                 .library
                 .catalog
                 .models
                 .iter()
                 .filter(|m| self.library.installed(&m.id))
-                .map(|m| (m.id.clone(), m.name.clone()))
+                .map(|m| (m.id.clone(), m.name.get().to_owned()))
                 // Offered once it has been set up.
                 .chain(
-                    (wanted.remote.enabled || wanted.remote != Default::default())
-                        .then(|| (crate::remote::ID.to_owned(), "Через API".to_owned())),
+                    (wanted.remote.enabled || wanted.remote != Default::default()).then(|| {
+                        (
+                            crate::remote::ID.to_owned(),
+                            tr("Through an API", "Через API").to_owned(),
+                        )
+                    }),
                 )
                 .collect(),
             model: if wanted.remote.enabled {
@@ -580,7 +594,11 @@ impl Dictation {
             pending: self.options.pending() || self.requested_hotkey.is_some(),
             hotkey_error: self.hotkey_error.as_ref().map(|error| {
                 if self.hotkey_registered {
-                    format!("{error}. Осталась {}.", self.options.wanted.hotkey)
+                    trf!(
+                        "{error}. {} is still set.",
+                        "{error}. Осталась {}.",
+                        self.options.wanted.hotkey
+                    )
                 } else {
                     error.clone()
                 }
@@ -616,8 +634,6 @@ impl Dictation {
             },
             runs_on: self.runs_on.clone(),
             note: self.note.clone(),
-            update: self.update.clone(),
-            update_asked: self.update_wanted.then_some(self.updates_asked),
             kwispr: self.remote.kwispr,
             imports: self.remote.imports,
             check: self.remote.check.clone(),
@@ -649,6 +665,7 @@ impl Dictation {
                         (loaded.model != self.options.wanted.model).then(|| loaded.model.clone());
                     loaded.model = self.options.wanted.model.clone();
                     self.options.wanted = loaded;
+                    crate::lang::set(self.options.wanted.interface);
                     if let Some(model) = model {
                         self.choose(&model);
                     }
@@ -676,7 +693,8 @@ impl Dictation {
                 match Config::load(&self.path) {
                     Err(error) => self.file_error = Some(broken_file(&error)),
                     Ok(_) => {
-                        self.save_error = Some(format!(
+                        self.save_error = Some(trf!(
+                            "Could not save the settings ({error}). They apply until you quit.",
                             "Не удалось сохранить настройки ({error}). Они действуют до выхода."
                         ));
                     }
@@ -703,12 +721,13 @@ impl Dictation {
                 }
             }
             Change::Api(_) | Change::ApiLan(_) => self.access.forget_refusal(),
-            // An outcome of «Проверить» says nothing about other settings.
+            // An outcome of “Test” says nothing about other settings.
             Change::Remote(_) => self.remote.check = None,
             _ => {}
         }
         let before = self.options.wanted.clone();
         change.apply(&mut self.options.wanted);
+        crate::lang::set(self.options.wanted.interface);
         self.save(&before);
     }
 
@@ -762,7 +781,7 @@ impl Dictation {
             }
             Err(error) => {
                 log::warn!("microphone check: {error}");
-                self.meter_error = Some("Нет микрофона".into());
+                self.meter_error = Some(tr("No microphone", "Нет микрофона").into());
             }
         }
     }
@@ -781,7 +800,13 @@ impl Dictation {
         };
         if meter.started.elapsed() >= METER_LIMIT {
             if !meter.heard.load(Ordering::SeqCst) {
-                self.meter_error = Some("Микрофон не присылает звук".into());
+                self.meter_error = Some(
+                    tr(
+                        "The microphone sends no sound",
+                        "Микрофон не присылает звук",
+                    )
+                    .into(),
+                );
             }
             self.stop_meter();
             return;
@@ -825,10 +850,6 @@ impl Dictation {
         self.library.refresh();
         self.access.retry();
         self.history.tidy(history::now());
-        self.update.forbidden = !update::checks_enabled();
-        if self.update.forbidden {
-            self.update.offer = None;
-        }
         self.autostart = autostart::enabled();
         self.look_for_kwispr();
         self.refresh_devices(cx);
@@ -878,7 +899,7 @@ impl Dictation {
         let choice = Choice::parse(&self.placed);
         match &choice {
             Choice::Auto => None,
-            Choice::Processor => Some("Процессор".into()),
+            Choice::Processor => Some(tr("Processor", "Процессор").into()),
             // The list, which numbers identical cards, may not have been read yet.
             Choice::Card { name, .. } => {
                 let devices = self.compute.iter().flatten().flatten().cloned();
@@ -893,12 +914,12 @@ impl Dictation {
 
     fn name_of(&self, id: &str) -> String {
         if id == crate::remote::ID {
-            return "Через API".into();
+            return tr("Through an API", "Через API").into();
         }
         self.library
             .catalog
             .get(id)
-            .map_or_else(|| id.to_owned(), |m| m.name.clone())
+            .map_or_else(|| id.to_owned(), |m| m.name.get().to_owned())
     }
 
     /// Loads an installed model; the present one works on until it is ready.
@@ -937,7 +958,11 @@ impl Dictation {
             ModelAction::Cancel(id) => self.library.cancel(&id),
             ModelAction::Delete(id) if id == REFINER && self.options.wanted.refine => {
                 self.notice = Some(Notice {
-                    text: "Эта модель уточняет текст. Сначала выключите уточнение.".into(),
+                    text: tr(
+                        "This model refines the text. Turn refining off first.",
+                        "Эта модель уточняет текст. Сначала выключите уточнение.",
+                    )
+                    .into(),
                     bad: true,
                 });
             }
@@ -947,7 +972,11 @@ impl Dictation {
                     .any(|m| m.as_deref() == Some(&id));
                 if used {
                     self.notice = Some(Notice {
-                        text: "Эта модель включена. Сначала выберите другую.".into(),
+                        text: tr(
+                            "This model is in use. Choose another one first.",
+                            "Эта модель включена. Сначала выберите другую.",
+                        )
+                        .into(),
                         bad: true,
                     });
                 } else if let Err(error) = self.library.delete(&id) {
@@ -1024,8 +1053,7 @@ impl Dictation {
                 self.runs_on = None;
                 self.model_ok = None;
                 self.notice = (!moved).then(|| Notice {
-                    text: format!(
-                        "Обе модели не помещаются в память: прежняя выгружена, загружается {}.",
+                    text: trf!("Both models do not fit into memory: the previous one was unloaded, {} is loading.", "Обе модели не помещаются в память: прежняя выгружена, загружается {}.",
                         self.name_of(&id)
                     ),
                     bad: false,
@@ -1067,11 +1095,13 @@ impl Dictation {
                 self.picked = None;
                 self.model_ok = Some(active.is_some());
                 // With nothing working, GigaAM-v4 steps in; the choice stays remembered.
-                let fallback = active.is_none() && id != DEFAULT && self.library.installed(DEFAULT);
+                let fallback = active.is_none() && id != GIGAAM && self.library.installed(GIGAAM);
                 let rest = match &active {
-                    Some(old) => format!("Работает {}.", self.name_of(old)),
-                    None if fallback => format!("Включается {}.", self.name_of(DEFAULT)),
-                    None => "Выберите другую модель.".into(),
+                    Some(old) => trf!("{} is in use.", "Работает {}.", self.name_of(old)),
+                    None if fallback => {
+                        trf!("Switching to {}.", "Включается {}.", self.name_of(GIGAAM))
+                    }
+                    None => tr("Choose another model.", "Выберите другую модель.").into(),
                 };
                 // A chosen device is named: it may be what failed.
                 let name = match self.target() {
@@ -1088,8 +1118,8 @@ impl Dictation {
                     self.error(format!("{}: {message}", self.name_of(&id)), cx);
                 }
                 if fallback {
-                    self.loading = Some(DEFAULT.into());
-                    self.load(DEFAULT);
+                    self.loading = Some(GIGAAM.into());
+                    self.load(GIGAAM);
                 } else if self.remote.on.is_some() && self.model.is_none() {
                     // The API works without a local model.
                     self.loading = Some(crate::remote::ID.into());
@@ -1130,7 +1160,6 @@ impl Dictation {
     }
 
     fn effect(&mut self, effect: Effect, cx: &mut AsyncApp) {
-        self.dictated = Instant::now();
         // Before the paste, which may fail.
         if let Effect::Paste { text, .. } = &effect {
             self.keep(text, None);
@@ -1271,173 +1300,6 @@ impl Dictation {
         }
     }
 
-    /// Asks the updater in the background, unless the user turned checks off and does not
-    /// ask for this one.
-    fn check_update(&mut self, asked: bool) {
-        self.update.forbidden = !update::checks_enabled();
-        if self.update.forbidden && !asked {
-            self.update.offer = None;
-            return;
-        }
-        let running = self.update.look == update::Look::Running;
-        let Some(install) = self.install.clone().filter(|_| !running) else {
-            return;
-        };
-        self.update.look = update::Look::Running;
-        let sender = self.sender.clone();
-        std::thread::spawn(move || {
-            let _ = sender.unbounded_send(Event::UpdateChecked(update::check(&install)));
-        });
-    }
-
-    fn update_checked(&mut self, checked: Checked) {
-        match &checked {
-            Checked::Failed(why) => log::info!("update check failed: {why}"),
-            checked => log::info!("update check: {checked:?}"),
-        }
-        self.update.checked(checked, crate::VERSION);
-    }
-
-    /// Nobody would notice a restart: nothing is dictated, transcribed or downloaded, no
-    /// window is open and no other program has asked for anything lately.
-    fn unused(&self) -> bool {
-        self.machine.is_idle()
-            && self.dictated.elapsed() >= UNUSED
-            && self.window.get().is_none()
-            && !self.opening.get()
-            && self.loading.is_none()
-            && !self.files.items().iter().any(|file| file.active())
-            && !self.library.busy()
-            && self.service.unused_for(UNUSED)
-    }
-
-    /// Carries an update on without the user, as far as that goes.
-    fn auto_update(&mut self, cx: &mut AsyncApp) {
-        if !self.options.wanted.auto_update || self.update.forbidden {
-            return;
-        }
-        let Some(install) = self.install.clone() else {
-            return;
-        };
-        let mut memory = update::Memory::load();
-        let again = match self.update.plan(&memory) {
-            Plan::Nothing => return,
-            Plan::Remind(version) => {
-                memory.reminded.clone_from(&version);
-                memory.save();
-                let sender = self.sender.clone();
-                std::thread::spawn(move || {
-                    if update::remind(&version) {
-                        let _ = sender.unbounded_send(Event::InstallUpdate);
-                    }
-                });
-                return;
-            }
-            Plan::Install if update::running_elsewhere(&update::cache_dir()) => {
-                // What it installs is news by then.
-                self.after(update::OTHER_WAIT, Event::CheckUpdate(false), cx);
-                return;
-            }
-            Plan::Install if self.machine.is_idle() => {
-                self.install_update(true);
-                return;
-            }
-            Plan::Restart(version) if self.unused() => {
-                if update::arrived(&install, &version) {
-                    let _ = self.sender.unbounded_send(Event::Restart(false));
-                } else {
-                    log::info!("{version} came without a new kwispr-live: no restart");
-                }
-                return;
-            }
-            Plan::Install | Plan::Restart(_) => update::BUSY_WAIT,
-        };
-        if !std::mem::replace(&mut self.waiting, true) {
-            self.after(again, Event::AutoUpdate, cx);
-        }
-    }
-
-    fn install_update(&mut self, by_itself: bool) {
-        // The password dialog would take the text of a dictation.
-        if !self.machine.is_idle() {
-            return;
-        }
-        let Some(install) = self.install.clone() else {
-            return;
-        };
-        let cache = update::cache_dir();
-        if update::running_elsewhere(&cache) {
-            if !matches!(self.update.stage, update::Stage::Running { .. }) {
-                self.update.busy_elsewhere();
-            }
-            return;
-        }
-        let Some(offer) = self.update.start() else {
-            return;
-        };
-        log::info!("updating to {}", offer.version);
-        let sender = self.sender.clone();
-        std::thread::spawn(move || {
-            update::run(
-                &install,
-                &offer,
-                &cache,
-                update::systemd_run().as_deref(),
-                by_itself,
-                |step| {
-                    let _ = sender.unbounded_send(Event::UpdateStep(step));
-                },
-            );
-        });
-    }
-
-    fn update_step(&mut self, step: Step) {
-        let failed = matches!(step, Step::Done(Err(_)));
-        if let Step::Done(result) = &step {
-            log::info!("update finished: {result:?}");
-            if let (Err(message), update::Stage::Running { version, .. }) =
-                (result, &self.update.stage)
-                && !update::passing(message)
-            {
-                let mut memory = update::Memory::load();
-                memory.failed.clone_from(version);
-                memory.save();
-            }
-        }
-        self.update.step(step);
-        // The offer may be stale: another program may have updated the package.
-        if failed {
-            self.check_update(false);
-        }
-    }
-
-    /// Whether the app may give way to a new copy of itself.
-    fn restart(&mut self, window: bool) -> bool {
-        // The queue of files does not outlive the process.
-        if !self.machine.is_idle() || self.files.items().iter().any(|file| file.active()) {
-            return false;
-        }
-        let mut arguments: Vec<std::ffi::OsString> = Vec::new();
-        if self.path != Config::default_path() {
-            arguments.extend(["--config".into(), self.path.clone().into()]);
-        }
-        arguments.push(if window { "--settings" } else { "--background" }.into());
-        let Some(install) = &self.install else {
-            return false;
-        };
-        match update::restart(install, &arguments, update::systemd_run().as_deref()) {
-            Ok(()) => true,
-            Err(error) => {
-                log::error!("restart: {error}");
-                self.update.fail(
-                    "Не получилось перезапустить. Выйдите из программы и запустите снова.",
-                    vec![error],
-                );
-                false
-            }
-        }
-    }
-
     fn event(&mut self, event: Event, cx: &mut AsyncApp) {
         match event {
             Event::Input(input) => self.input(input, cx),
@@ -1471,14 +1333,7 @@ impl Dictation {
                     self.error(message, cx);
                 }
             }
-            Event::Change(change) => {
-                let follow = change == Change::AutoUpdate(true);
-                self.change(change);
-                if follow {
-                    self.update.resting = false;
-                    self.check_update(false);
-                }
-            }
+            Event::Change(change) => self.change(change),
             Event::CopyLast => {
                 if let Some(text) = self.history.last() {
                     let _ = self.paster.send(Job::Copy(text.to_owned()));
@@ -1501,7 +1356,10 @@ impl Dictation {
             Event::Autostart(on) => {
                 if let Err(error) = autostart::set(on, &self.path) {
                     log::error!("autostart: {error}");
-                    self.save_error = Some(format!("Не удалось изменить автозапуск ({error})"));
+                    self.save_error = Some(trf!(
+                        "Could not change starting at sign-in ({error})",
+                        "Не удалось изменить автозапуск ({error})"
+                    ));
                 }
                 self.autostart = autostart::enabled();
             }
@@ -1524,54 +1382,19 @@ impl Dictation {
             Event::MeterLost(id) => {
                 if self.meter.as_ref().is_some_and(|m| m.id == id) {
                     self.stop_meter();
-                    self.meter_error = Some("Нет микрофона".into());
+                    self.meter_error = Some(tr("No microphone", "Нет микрофона").into());
                 }
             }
             Event::RefreshDevices => self.refresh_devices(cx),
             Event::RefreshCompute => self.refresh_compute(),
             Event::Devices(devices) => self.devices = Some(devices),
             Event::ShowSettings => {
-                self.update_wanted = false;
                 // Asked for once, the page of files is not where every later window opens.
                 if self.window.get().is_none() {
                     self.show_files = 0;
                 }
                 self.show_settings(cx);
             }
-            Event::ShowUpdate => {
-                self.update_wanted = true;
-                self.updates_asked += 1;
-                self.show_settings(cx);
-            }
-            Event::UpdateTick => {
-                let wait = if self.machine.is_idle() {
-                    self.update.resting = false;
-                    self.check_update(false);
-                    update::NEXT_CHECK
-                } else {
-                    update::BUSY_WAIT
-                };
-                self.after(wait, Event::UpdateTick, cx);
-            }
-            Event::CheckUpdate(asked) => self.check_update(asked),
-            Event::UpdateChecked(checked) => {
-                self.update_checked(checked);
-                self.auto_update(cx);
-            }
-            Event::AutoUpdate => {
-                self.waiting = false;
-                self.auto_update(cx);
-            }
-            Event::InstallUpdate => self.install_update(false),
-            Event::UpdateStep(step) => {
-                let installed = step == Step::Done(Ok(()));
-                self.update_step(step);
-                if installed {
-                    self.auto_update(cx);
-                }
-            }
-            // Handled by the loop, which has to end.
-            Event::Restart(_) => {}
             Event::RaiseCheck => self.check_raise(cx),
             Event::ShowFiles => {
                 self.show_files += 1;
@@ -1646,7 +1469,10 @@ impl Dictation {
                 self.reload();
             }
             Err(error) => {
-                self.save_error = Some(format!("Не удалось сбросить настройки ({error})"));
+                self.save_error = Some(trf!(
+                    "Could not reset the settings ({error})",
+                    "Не удалось сбросить настройки ({error})"
+                ));
             }
         }
     }
@@ -1672,7 +1498,7 @@ impl Dictation {
 fn broken_file(error: &str) -> String {
     // The rest of a parse error quotes the file, which may hold a key.
     log::warn!("config file: {}", error.lines().next().unwrap_or_default());
-    "Настройки повреждены: действуют прежние или стандартные, изменения не сохраняются.".into()
+    tr("The settings file is damaged: the previous or default settings are used, and changes are not saved.", "Настройки повреждены: действуют прежние или стандартные, изменения не сохраняются.").into()
 }
 
 /// How long the invisible first window lives.
@@ -1715,6 +1541,7 @@ pub fn run(
     launch: Launch,
     file_error: Option<String>,
 ) -> Result<(), String> {
+    crate::lang::set(config.interface);
     let (sender, mut events) = futures::channel::mpsc::unbounded();
     let Some(server) = control::serve(sender.clone())? else {
         return match launch {
@@ -1743,10 +1570,13 @@ pub fn run(
         log::error!("{first}; running with the defaults");
     }
 
+    #[cfg(not(windows))]
     let mut signals =
         signal_hook::iterator::Signals::new([libc::SIGINT, libc::SIGTERM, libc::SIGHUP])
             .map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
     let quit = sender.clone();
+    #[cfg(not(windows))]
     std::thread::spawn(move || {
         for _ in signals.forever() {
             let _ = quit.unbounded_send(Event::Quit);
@@ -1775,7 +1605,9 @@ pub fn run(
     let startup = if config.remote.enabled {
         Some(remote::local_id(&library, &config))
     } else {
-        library.startup(&config.model).map(|m| m.id.clone())
+        library
+            .startup(&config.model, &config.language)
+            .map(|m| m.id.clone())
     };
     let spec = startup
         .as_deref()
@@ -1783,7 +1615,7 @@ pub fn run(
     if let Some(spec) = spec {
         recognizer.switch(spec);
     } else {
-        log::warn!("no usable model; showing the models page");
+        log::info!("no model yet; showing the models page");
         let _ = sender.unbounded_send(Event::ShowSettings);
     }
     let show_models = u64::from(startup.is_none());
@@ -1836,18 +1668,17 @@ pub fn run(
     let origin = Instant::now();
     let hotkey = hotkey::spawn(config.hotkey.clone(), origin, sender.clone());
     let tray_view = tray::View {
+        russian: crate::lang::russian(),
         icon: tray::Icon::Busy,
-        status: "Загрузка модели".into(),
+        status: tr("Loading the model", "Загрузка модели").into(),
         activity: Activity::Idle,
         fillers: config.fillers,
         profanity: config.profanity,
         models: Vec::new(),
         model: None,
-        update: None,
         retry: false,
         last: false,
     };
-    let install = update::this_install();
     let tray = tray::spawn(sender.clone(), tray_view.clone());
     let file_error = file_error.as_deref().map(broken_file);
 
@@ -1856,7 +1687,7 @@ pub fn run(
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
             theme::load_fonts(cx);
-            let placed = config.compute.clone();
+            let (placed, spoken) = (config.compute.clone(), config.language.clone());
             let mut dictation = Dictation {
                 machine: Machine::new(config.mode),
                 vocabulary: Vocabulary::new(&config),
@@ -1876,7 +1707,8 @@ pub fn run(
                 refine_spec: None,
                 refine_state: Default::default(),
                 compute: None,
-                placed: placed.clone(),
+                placed,
+                spoken,
                 runs_on: None,
                 note: None,
                 second: None,
@@ -1884,7 +1716,6 @@ pub fn run(
                 tray,
                 paster,
                 history: History::load(history::default_path(), history::now()),
-                dictated: Instant::now(),
                 capture: None,
                 quiet: Quiet::new(),
                 text: Text::default(),
@@ -1917,33 +1748,13 @@ pub fn run(
                 key_down: false,
                 tried: None,
                 shown: 0,
-                update: update::Status {
-                    covered: install.is_some(),
-                    source: install.as_ref().is_some_and(|i| i.source),
-                    ready: update::comes_ready(),
-                    ..Default::default()
-                },
-                install,
-                waiting: false,
-                updates_asked: 0,
-                update_wanted: false,
             };
             dictation.refresh_compute();
             dictation.share();
             dictation.overlay.warm_up(cx);
             let warmed = cx.background_executor().timer(WARM_UP);
-            let first_check = cx.background_executor().timer(update::FIRST_CHECK);
             cx.spawn(async move |cx| {
                 let server = server;
-                if dictation.install.is_some() {
-                    let sender = dictation.sender.clone();
-                    cx.background_executor()
-                        .spawn(async move {
-                            first_check.await;
-                            let _ = sender.unbounded_send(Event::UpdateTick);
-                        })
-                        .detach();
-                }
                 let mut warmed = warmed.fuse();
                 loop {
                     let event = futures::select! {
@@ -1954,9 +1765,7 @@ pub fn run(
                         }
                     };
                     let Some(event) = event else { break };
-                    if matches!(event, Event::Quit)
-                        || matches!(event, Event::Restart(window) if dictation.restart(window))
-                    {
+                    if matches!(event, Event::Quit) {
                         break;
                     }
                     dictation.event(event, cx);

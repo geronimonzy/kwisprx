@@ -1,5 +1,6 @@
 //! The model library: what the catalogue offers, what is on disk and what is being fetched.
 
+use crate::trf;
 pub mod catalog;
 pub mod download;
 pub mod store;
@@ -11,7 +12,7 @@ use std::{path::PathBuf, sync::mpsc};
 use speech_core::{Device, ModelDescription, wire};
 
 use crate::{config::Config, cuda::Cuda};
-use catalog::{Catalog, DEFAULT, DIARIZER, Group, Kind, Model, VOICES};
+use catalog::{Catalog, DIARIZER, Group, Kind, Model, VOICES};
 use download::{Downloads, Progress};
 use store::{Presence, Store};
 
@@ -55,13 +56,13 @@ pub struct Row {
     pub name: String,
     pub description: String,
     pub languages: String,
+    /// Their codes, see `catalog::Model::speaks`.
+    pub speaks: Vec<String>,
     pub live: bool,
     pub more: bool,
     /// Bytes to download.
     pub size: u64,
     pub status: Status,
-    /// KDE Whisper is set to use it.
-    pub kde: bool,
 }
 
 /// What the recognizer loads.
@@ -96,7 +97,6 @@ pub struct Library {
     status: Vec<Status>,
     downloads: Downloads,
     checks: mpsc::Sender<Model>,
-    kde: Vec<String>,
 }
 
 pub enum Report {
@@ -137,7 +137,11 @@ pub fn spec(config: &Config, store: &Store, model: &Model) -> Spec {
                 .path(model, &model.parts[0])
                 .to_string_lossy()
                 .into_owned(),
-            language: model.language.clone(),
+            language: if model.knows(&config.language) {
+                crate::spoken::asked(&config.language).to_owned()
+            } else {
+                String::new()
+            },
             live: model.live,
             memory_mib: model.memory_mib,
             device: config.compute.clone(),
@@ -175,7 +179,6 @@ impl Library {
             store,
             downloads,
             checks,
-            kde: Vec::new(),
         };
         library.refresh();
         library
@@ -221,12 +224,11 @@ impl Library {
                 },
             };
         }
-        self.kde = store::kde_models(&crate::config::config_home().join("kwispr/config.env"));
     }
 
-    /// Something is being downloaded.
-    pub fn busy(&self) -> bool {
-        self.status.iter().any(Status::busy)
+    /// Whether there is any model at all to dictate with.
+    pub fn any(&self) -> bool {
+        self.catalog.models.iter().any(|m| self.usable(m))
     }
 
     pub fn installed(&self, id: &str) -> bool {
@@ -238,12 +240,19 @@ impl Library {
         self.status(id) == Some(&Status::Checking)
     }
 
-    /// The chosen model if it is there, else GigaAM-v4 if that is.
-    pub fn startup(&self, chosen: &str) -> Option<&Model> {
-        [chosen, DEFAULT]
-            .into_iter()
-            .find(|id| self.installed(id) || self.checking(id))
-            .and_then(|id| self.catalog.get(id))
+    /// Whether dictation can be done with it now.
+    fn usable(&self, model: &Model) -> bool {
+        self.installed(&model.id) || self.checking(&model.id)
+    }
+
+    /// The model to begin with: the chosen one, or what is there instead.
+    pub fn startup(&self, chosen: &str, language: &str) -> Option<&Model> {
+        self.catalog.best(chosen, language, |m| self.usable(m))
+    }
+
+    /// The best model that is there and knows the language.
+    pub fn speaking(&self, language: &str) -> Option<&Model> {
+        self.catalog.speaking(language, |m| self.usable(m))
     }
 
     pub fn apply(&mut self, report: Report) {
@@ -321,9 +330,13 @@ impl Library {
             return Ok(());
         };
         let model = Self::all(&self.catalog).nth(i).expect("found");
-        self.store
-            .delete(model)
-            .map_err(|e| format!("Не удалось удалить {}: {e}", model.name))?;
+        self.store.delete(model).map_err(|e| {
+            trf!(
+                "Could not delete {}: {e}",
+                "Не удалось удалить {}: {e}",
+                model.name.get()
+            )
+        })?;
         self.status[i] = Status::Absent;
         Ok(())
     }
@@ -353,14 +366,14 @@ impl Library {
     fn row(&self, model: &Model, status: &Status) -> Row {
         Row {
             id: model.id.clone(),
-            name: model.name.clone(),
-            description: model.description.clone(),
-            languages: model.languages.clone(),
+            name: model.name.get().to_owned(),
+            description: model.description.get().to_owned(),
+            languages: model.languages.get().to_owned(),
+            speaks: model.speaks.clone(),
             live: model.live,
             more: model.group == Group::More,
             size: model.download_size(),
             status: status.clone(),
-            kde: self.kde.contains(&model.id.to_ascii_lowercase()),
         }
     }
 }

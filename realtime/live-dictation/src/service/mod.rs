@@ -2,6 +2,7 @@
 //! is one caller. It has its own thread and model, so it never waits in the way of a
 //! dictation; while one runs, it stands aside between pieces of a recording.
 
+use crate::lang::tr;
 pub mod audio;
 #[cfg(test)]
 pub mod tests;
@@ -123,8 +124,6 @@ struct Shared {
     /// The model is to leave memory.
     release: AtomicBool,
     places: AtomicUsize,
-    /// When the last request was over.
-    used: Mutex<Option<Instant>>,
 }
 
 #[derive(Clone)]
@@ -141,7 +140,6 @@ pub struct Place {
 impl Drop for Place {
     fn drop(&mut self) {
         let shared = &self.service.shared;
-        *shared.used.lock().expect("no panic while holding it") = Some(Instant::now());
         shared.places.fetch_sub(1, Ordering::SeqCst);
     }
 }
@@ -158,7 +156,6 @@ impl Service {
             dictating: AtomicBool::new(false),
             release: AtomicBool::new(false),
             places: AtomicUsize::new(0),
-            used: Mutex::default(),
         });
         let (jobs, queue) = mpsc::channel();
         let seen = shared.clone();
@@ -185,12 +182,6 @@ impl Service {
     /// Returns once nothing is being dictated: dictation comes first.
     pub fn wait_for_dictation(&self) {
         stand_aside(&self.shared);
-    }
-
-    /// Whether no other program has asked for anything for this long.
-    pub fn unused_for(&self, time: Duration) -> bool {
-        let used = *self.shared.used.lock().expect("no panic while holding it");
-        self.shared.places.load(Ordering::SeqCst) == 0 && used.is_none_or(|at| at.elapsed() >= time)
     }
 
     /// Frees the model's memory; the next request loads it again.
@@ -241,7 +232,7 @@ impl Service {
     /// The name of the model that answers a request now.
     pub fn answers(&self) -> Option<String> {
         if self.settings().0.remote.enabled {
-            return Some("через API".into());
+            return Some(tr("through an API", "через API").into());
         }
         self.local()
     }
@@ -250,14 +241,19 @@ impl Service {
     pub fn local(&self) -> Option<String> {
         let (config, store) = self.settings();
         let id = self.default_id(&config, &store)?;
-        self.shared.catalog.get(&id).map(|m| m.name.clone())
+        self.shared
+            .catalog
+            .get(&id)
+            .map(|m| m.name.get().to_owned())
     }
 
     fn default_id(&self, config: &Config, store: &Store) -> Option<String> {
-        [REFINER, &config.model]
-            .into_iter()
-            .filter_map(|id| self.shared.catalog.get(id))
-            .find(|m| store.presence(m) == Presence::Installed)
+        let catalog = &self.shared.catalog;
+        let installed = |m: &Model| store.presence(m) == Presence::Installed;
+        catalog
+            .get(REFINER)
+            .filter(|m| m.knows(&config.language) && installed(m))
+            .or_else(|| catalog.best(&config.model, &config.language, installed))
             .map(|m| m.id.clone())
     }
 

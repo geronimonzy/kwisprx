@@ -4,10 +4,11 @@ use std::{
 };
 
 use super::*;
-use std::{
-    os::unix::net::UnixListener,
-    path::{Path, PathBuf},
-};
+#[cfg(not(windows))]
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use uds_windows::UnixListener;
 
 use crate::{http::Private, service::tests::rig};
 
@@ -134,14 +135,16 @@ fn the_tools_are_listed_and_nothing_else_is_known() {
 #[test]
 fn bad_arguments_and_a_missing_file_are_tool_errors() {
     let mut client = client("errors");
+    let folder = std::env::temp_dir();
     for (arguments, why) in [
         (json!({}), "required"),
         (json!({"path": 5}), "string"),
         (json!({"path": "speech.wav"}), "absolute"),
-        (json!({"path": "/x", "speed": 2}), "unknown argument"),
-        (json!({"path": "/nonexistent/speech.wav"}), "no file"),
+        (json!({"path": folder, "speed": 2}), "unknown argument"),
+        (json!({"path": folder.join("nonexistent.wav")}), "no file"),
+        #[cfg(not(windows))]
         (json!({"path": "/dev/zero"}), "regular file"),
-        (json!({"path": "/tmp"}), "regular file"),
+        (json!({"path": folder}), "regular file"),
     ] {
         let (text, failed) = client.call("transcribe_audio", arguments);
         assert!(failed && text.contains(why), "{text}");
@@ -163,7 +166,7 @@ fn a_closed_app_a_switch_that_is_off_and_silence_are_told_apart() {
         }
     };
     let directory = Path::new(&path).parent().unwrap();
-    let (closed, off, silent) = ("not running", "«MCP для нейронок»", "did not answer");
+    let (closed, off, silent) = ("not running", "“MCP for AI agents”", "did not answer");
     expect(closed, [off, silent]);
     let _control = UnixListener::bind(directory.join("control.sock")).unwrap();
     expect(off, [closed, silent]);

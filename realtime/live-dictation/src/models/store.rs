@@ -23,12 +23,7 @@ pub fn default_models_directory() -> PathBuf {
     if let Some(dir) = set("KWISPR_MODEL_DIR") {
         return dir.into();
     }
-    set("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share")
-        })
-        .join("kwispr/models")
+    crate::config::data_home().join("kwispr/models")
 }
 
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
@@ -276,23 +271,4 @@ impl Store {
         }
         Ok(())
     }
-}
-
-/// Which of the models KDE Whisper is set to use. Only these two keys are looked at: the file
-/// holds secrets and is neither kept nor logged.
-pub fn kde_models(config_env: &Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(config_env) else {
-        return Vec::new();
-    };
-    text.lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            let line = line.strip_prefix("export ").unwrap_or(line);
-            let value = line
-                .strip_prefix("KWISPR_MODEL=")
-                .or_else(|| line.strip_prefix("KWISPR_MEETING_MODEL="))?;
-            let value = value.split(" #").next().unwrap_or_default();
-            Some(value.trim().trim_matches(['"', '\'']).to_ascii_lowercase())
-        })
-        .collect()
 }

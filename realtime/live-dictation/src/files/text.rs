@@ -2,6 +2,8 @@
 //! result is saved to. Cleanup and the user's words change the text of a phrase and never
 //! its times.
 
+use crate::lang::tr;
+use crate::trf;
 use std::{
     fs::{self, File},
     io::{self, Write as _},
@@ -89,7 +91,7 @@ pub struct Paragraph {
 pub fn label(names: &[String], number: u32) -> String {
     match names.get(number.saturating_sub(1) as usize) {
         Some(name) if !name.is_empty() => name.clone(),
-        _ => format!("Говорящий {number}"),
+        _ => trf!("Speaker {number}", "Говорящий {number}"),
     }
 }
 
@@ -421,7 +423,7 @@ pub fn save(
     // Room for the number within the limit of a file name.
     let mut stem: String = stem.chars().take(100).collect();
     if stem.trim_matches('.').is_empty() {
-        stem = "Запись".into();
+        stem = tr("Recording", "Запись").into();
     }
     let (folder, ()) = free(root, &stem, "", |path| fs::create_dir(path))?;
     let mut written = Vec::new();
@@ -463,12 +465,22 @@ pub fn rewrite(
 }
 
 pub fn save_message(error: &io::Error) -> String {
-    match error.raw_os_error() {
-        Some(libc::ENOSPC | libc::EDQUOT) => "Нет места для результата: освободите диск.".into(),
-        Some(libc::EACCES | libc::EPERM | libc::EROFS) => {
-            "Нет прав на запись в папку результата.".into()
-        }
-        _ => format!("Не удалось сохранить результат ({error})"),
+    use io::ErrorKind::*;
+    match error.kind() {
+        StorageFull | QuotaExceeded => tr(
+            "No room for the result: free some disk space.",
+            "Нет места для результата: освободите диск.",
+        )
+        .into(),
+        PermissionDenied | ReadOnlyFilesystem => tr(
+            "No permission to write to the results folder.",
+            "Нет прав на запись в папку результата.",
+        )
+        .into(),
+        _ => trf!(
+            "Could not save the result ({error})",
+            "Не удалось сохранить результат ({error})"
+        ),
     }
 }
 
@@ -550,10 +562,10 @@ mod tests {
         );
         let names = ["Катя".to_owned()];
         let of = |format| render(format, "a", &phrases, &names, &vocabulary, false);
-        assert_eq!(of(Format::Txt), "Катя: Да.\n\nГоворящий 2: Нет.\n");
+        assert_eq!(of(Format::Txt), "Катя: Да.\n\nSpeaker 2: Нет.\n");
         assert_eq!(
             of(Format::Markdown),
-            "# a\n\n**Катя:** Да.\n\n**Говорящий 2:** Нет.\n"
+            "# a\n\n**Катя:** Да.\n\n**Speaker 2:** Нет.\n"
         );
         assert!(of(Format::Srt).contains("\nКатя: Да.\n\n2\n"));
         assert!(json("a", "m", &phrases, &names).contains(r#""speaker_name":"Катя""#));
@@ -599,6 +611,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn the_documents_folder_follows_xdg() {
         let dir = std::env::temp_dir().join(format!("kwispr-xdg-{}", std::process::id()));

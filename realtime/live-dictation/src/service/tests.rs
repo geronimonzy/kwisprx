@@ -3,7 +3,7 @@ use std::{path::PathBuf, sync::mpsc};
 use speech_core::{SegmentId, Transcript};
 
 use super::*;
-use crate::models::catalog::DEFAULT;
+use crate::models::catalog::GIGAAM;
 
 /// Says how many samples it was given, one final per run.
 pub struct Fake {
@@ -60,7 +60,7 @@ pub fn rig(name: &str, idle: Duration) -> Rig {
         ..Config::default()
     };
     std::fs::create_dir_all(&config.model_directory).unwrap();
-    for part in &catalog.get(crate::models::catalog::DEFAULT).unwrap().parts {
+    for part in &catalog.get(crate::models::catalog::GIGAAM).unwrap().parts {
         std::fs::write(config.model_directory.join(&part.name), "").unwrap();
     }
     let (sender, loads) = mpsc::channel();
@@ -172,12 +172,12 @@ fn the_api_hears_other_programs_only_when_it_is_the_users_choice() {
 
     // A local model is chosen: nothing goes out unless a request names the API.
     chosen(&rig, &api.url, false);
-    for model in [None, Some("whisper-1"), Some(DEFAULT)] {
+    for model in [None, Some("whisper-1"), Some(GIGAAM)] {
         let done = ask(&rig.service, request(16_000, model)).unwrap();
-        assert_eq!(done.model, DEFAULT);
+        assert_eq!(done.model, GIGAAM);
     }
     assert_eq!(api.count(), 0);
-    assert_eq!(ids(&rig), [DEFAULT]);
+    assert_eq!(ids(&rig), [GIGAAM]);
     let done = ask(&rig.service, request(16_000, Some("api"))).unwrap();
     assert_eq!(
         (done.model.as_str(), done.text.as_str()),
@@ -185,9 +185,9 @@ fn the_api_hears_other_programs_only_when_it_is_the_users_choice() {
     );
     assert_eq!(api.count(), 1);
 
-    // «Через API» is chosen: it is the default, and a named local model stays local.
+    // “Through an API” is chosen: it is the default, and a named local model stays local.
     chosen(&rig, &api.url, true);
-    assert_eq!(ids(&rig), ["api", DEFAULT]);
+    assert_eq!(ids(&rig), ["api", GIGAAM]);
     for model in [None, Some("default")] {
         assert_eq!(
             ask(&rig.service, request(16_000, model)).unwrap().model,
@@ -195,11 +195,11 @@ fn the_api_hears_other_programs_only_when_it_is_the_users_choice() {
         );
     }
     assert_eq!(api.count(), 3);
-    let done = ask(&rig.service, request(16_000, Some(DEFAULT))).unwrap();
-    assert_eq!((done.model.as_str(), api.count()), (DEFAULT, 3));
+    let done = ask(&rig.service, request(16_000, Some(GIGAAM))).unwrap();
+    assert_eq!((done.model.as_str(), api.count()), (GIGAAM, 3));
 
     // Files are recognized on this computer all the same, and say so.
-    assert_eq!(rig.service.choose(None, None).unwrap().id, DEFAULT);
+    assert_eq!(rig.service.choose(None, None).unwrap().id, GIGAAM);
     assert_ne!(rig.service.local(), rig.service.answers());
 }
 

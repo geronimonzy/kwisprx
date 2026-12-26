@@ -1,5 +1,7 @@
 //! The page of what was recognized before: a click on a text copies it.
 
+use crate::lang::tr;
+use crate::trf;
 use gpui::{ClipboardItem, Role};
 
 use super::*;
@@ -50,18 +52,27 @@ fn beginning(text: &str) -> String {
     out
 }
 
-/// `сегодня в 14:05`.
+/// `today at 14:05`.
 fn moment(at: u64, now: u64) -> String {
-    format!("{} в {}", day(at, now).to_lowercase(), time(at))
+    trf!(
+        "{} at {}",
+        "{} в {}",
+        if crate::lang::russian() {
+            day(at, now).to_lowercase()
+        } else {
+            day(at, now)
+        },
+        time(at)
+    )
 }
 
 impl Settings {
     /// What the main page says about the history.
     pub(super) fn history_line(&self) -> String {
         match self.state.history.last() {
-            Some(entry) => format!("Последняя — {}", moment(entry.at, now())),
-            None if self.state.config.history => "Пока пусто".into(),
-            None => "Выключена".into(),
+            Some(entry) => trf!("Latest: {}", "Последняя — {}", moment(entry.at, now())),
+            None if self.state.config.history => tr("Nothing yet", "Пока пусто").into(),
+            None => tr("Off", "Выключена").into(),
         }
     }
 
@@ -107,9 +118,9 @@ impl Settings {
             })
             .role(Role::Button)
             .aria_label(if done {
-                "Скопировано"
+                tr("Copied", "Скопировано")
             } else {
-                "Скопировать текст"
+                tr("Copy the text", "Скопировать текст")
             })
             .relative()
             .flex_1()
@@ -156,7 +167,7 @@ impl Settings {
                         .text_size(px(12.))
                         .line_height(px(16.))
                         .text_color(colors.accent_text)
-                        .child("Скопировано ✓"),
+                        .child(tr("Copied ✓", "Скопировано ✓")),
                 )
             });
         let cross = self
@@ -167,7 +178,7 @@ impl Settings {
                 move |this, _, _| this.send(Event::Forget(Some(id))),
             )
             .role(Role::Button)
-            .aria_label("Удалить из истории")
+            .aria_label(tr("Delete from history", "Удалить из истории"))
             .size(px(CROSS))
             .flex_shrink_0()
             .mt(px(5.))
@@ -195,11 +206,11 @@ impl Settings {
         let entries = self.state.history.clone();
         let on = self.state.config.history;
         let back = self.back_button(colors, cx);
-        let mut header = page_header(back, "История");
+        let mut header = page_header(back, tr("History", "История"));
         if self.history.clearing && !entries.is_empty() {
             let keep = self.button(
                 "history-keep".into(),
-                "Оставить",
+                tr("Keep", "Оставить"),
                 Look::Plain,
                 colors,
                 cx,
@@ -207,7 +218,7 @@ impl Settings {
             );
             let confirm = self.button(
                 "history-confirm".into(),
-                "Удалить всё",
+                tr("Delete all", "Удалить всё"),
                 Look::Primary,
                 colors,
                 cx,
@@ -222,7 +233,7 @@ impl Settings {
         } else if !entries.is_empty() {
             header = header.child(self.button(
                 "history-clear".into(),
-                "Очистить",
+                tr("Clear", "Очистить"),
                 Look::Quiet,
                 colors,
                 cx,
@@ -244,15 +255,24 @@ impl Settings {
             Event::Change(Change::History(on))
         });
         let (hint, bad) = if self.state.history_failed {
-            ("Не получилось записать историю на диск.", true)
+            (
+                tr(
+                    "The history could not be written to disk.",
+                    "Не получилось записать историю на диск.",
+                ),
+                true,
+            )
         } else {
             (
-                "Диктовки и ваши файлы за 30 дней. Только на этом компьютере.",
+                tr(
+                    "Dictations and your files of the last 30 days. Only on this computer.",
+                    "Диктовки и ваши файлы за 30 дней. Только на этом компьютере.",
+                ),
                 false,
             )
         };
         let keeping = card_row(
-            "Сохранять историю",
+            tr("Keep history", "Сохранять историю"),
             muted(colors, hint).when(bad, |d| d.text_color(colors.accent_text)),
             switch,
             colors,
@@ -267,7 +287,14 @@ impl Settings {
             let day = day(entry.at, now);
             if day != last {
                 let hint = last.is_empty().then(|| {
-                    muted(colors, "Нажмите на текст, чтобы скопировать").pr(px(CARD_PADDING))
+                    muted(
+                        colors,
+                        tr(
+                            "Click a text to copy it",
+                            "Нажмите на текст, чтобы скопировать",
+                        ),
+                    )
+                    .pr(px(CARD_PADDING))
                 });
                 list.push(
                     div()
@@ -289,7 +316,7 @@ impl Settings {
         if entries.len() > shown {
             let more = self.button(
                 "history-more".into(),
-                "Показать ещё",
+                tr("Show more", "Показать ещё"),
                 Look::Plain,
                 colors,
                 cx,
@@ -307,14 +334,20 @@ impl Settings {
         if entries.is_empty() {
             let (title, text) = if on {
                 (
-                    "Пока пусто",
-                    "Здесь появится то, что вы надиктуете. Любой текст можно будет скопировать.",
+                    tr("Nothing yet", "Пока пусто"),
+                    tr(
+                        "What you dictate appears here. Any text can be copied again.",
+                        "Здесь появится то, что вы надиктуете. Любой текст можно будет скопировать.",
+                    ),
                 )
             } else {
                 (
-                    "История выключена",
-                    "Новые тексты не сохраняются. Последний всё равно можно скопировать \
+                    tr("History is off", "История выключена"),
+                    tr(
+                        "New texts are not kept. The latest one can still be copied from the tray menu while the app runs.",
+                        "Новые тексты не сохраняются. Последний всё равно можно скопировать \
                      из меню в трее, пока программа запущена.",
+                    ),
                 )
             };
             list.push(

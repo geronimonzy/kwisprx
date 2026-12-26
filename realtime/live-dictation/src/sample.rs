@@ -3,7 +3,10 @@
 
 use text_cleanup::clean;
 
-use crate::config::{Config, Profanity};
+use crate::{
+    config::{Config, Profanity},
+    lang::tr,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Word {
@@ -13,10 +16,16 @@ pub struct Word {
 }
 
 pub fn phrase(profanity: Profanity) -> &'static str {
-    // Without the mat setting there is nothing for it to do in the sample.
+    // Without the swearing setting there is nothing for it to do in the sample.
     match profanity {
-        Profanity::Off => "Ну, короче, собери отчёт к пятнице.",
-        _ => "Ну, короче, собери, сука, отчёт к пятнице.",
+        Profanity::Off => tr(
+            "Um, send the report by Friday.",
+            "Ну, короче, собери отчёт к пятнице.",
+        ),
+        _ => tr(
+            "Um, send the shitty report by Friday.",
+            "Ну, короче, собери, сука, отчёт к пятнице.",
+        ),
     }
 }
 
@@ -72,12 +81,12 @@ mod tests {
 
     #[test]
     fn the_sample_shows_each_setting() {
-        assert_eq!(pasted(true, Profanity::Off), "Собери отчёт к пятнице.");
+        assert_eq!(pasted(true, Profanity::Off), "Send the report by Friday.");
         assert_eq!(
             pasted(false, Profanity::Off),
-            "Ну, короче, собери отчёт к пятнице."
+            "Um, send the report by Friday."
         );
-        assert!(pasted(true, Profanity::Mask).contains("с***"));
-        assert!(!pasted(true, Profanity::Remove).contains("сука"));
+        assert!(pasted(true, Profanity::Mask).contains("s*****"));
+        assert!(!pasted(true, Profanity::Remove).contains("shitty"));
     }
 }

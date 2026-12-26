@@ -99,7 +99,7 @@ impl Setup {
                     if model.load(Ordering::SeqCst) {
                         Ok(Box::new(Heard(0)) as Box<dyn speakers::Diarizer>)
                     } else {
-                        Err("модель не скачана".into())
+                        Err("the model is not downloaded".into())
                     }
                 })
             },
@@ -221,7 +221,7 @@ fn without_the_model_the_text_is_kept_and_split_later() {
         done.unsplit
             .as_deref()
             .unwrap()
-            .contains("модель не скачана")
+            .contains("the model is not downloaded")
     );
     assert!(done.phrases.iter().all(|p| p.speaker.is_none()));
     let heard = done.phrases.clone();
@@ -261,13 +261,13 @@ fn speakers_are_named_merged_and_moved_in_the_saved_text() {
     let item = || setup.queue.items().remove(0);
     setup.queue.rename(id, 1, "  Катя ");
     assert!(saved().starts_with("Катя: "), "{}", saved());
-    assert!(saved().contains("Говорящий 2: "));
+    assert!(saved().contains("Speaker 2: "));
     setup.queue.assign(id, 0..1, 2);
     assert_eq!(item().phrases[0].speaker, Some(2));
-    assert!(saved().starts_with("Говорящий 2: "), "{}", saved());
+    assert!(saved().starts_with("Speaker 2: "), "{}", saved());
     setup.queue.rename(id, 2, "катя");
     assert!(item().phrases.iter().all(|p| p.speaker == Some(1)));
-    assert!(!saved().contains("Говорящий"), "{}", saved());
+    assert!(!saved().contains("Speaker"), "{}", saved());
 }
 
 #[test]

@@ -2,9 +2,10 @@
 //! again. It stays on this computer, in a file only its owner can read, for thirty days.
 //! Turning it off stops the keeping; the last text alone is remembered until the app quits.
 
+use crate::lang::tr;
+use crate::trf;
 use std::{
     io::{self, Write as _},
-    os::unix::fs::OpenOptionsExt as _,
     path::PathBuf,
     sync::Arc,
     time::SystemTime,
@@ -157,10 +158,7 @@ impl History {
 
     fn append(&self, line: &str) -> io::Result<()> {
         std::fs::create_dir_all(self.path.parent().expect("a file in a directory"))?;
-        std::fs::File::options()
-            .append(true)
-            .create(true)
-            .mode(0o600)
+        config::for_owner(std::fs::File::options().append(true).create(true))
             .open(&self.path)?
             .write_all(line.as_bytes())
     }
@@ -201,6 +199,37 @@ struct Local {
     clock: u64,
 }
 
+#[cfg(windows)]
+fn local(at: u64) -> Local {
+    use windows::Win32::{
+        Foundation::{FILETIME, SYSTEMTIME},
+        System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
+    };
+    // From 1601 in units of 100 ns.
+    let ticks = (at + 11_644_473_600) * 10_000_000;
+    let file = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    let (mut utc, mut time) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    // SAFETY: plain structures that live through the calls.
+    let _ = unsafe {
+        FileTimeToSystemTime(&file, &mut utc)
+            .and_then(|()| SystemTimeToTzSpecificLocalTime(None, &utc, &mut time))
+    };
+    Local {
+        date: (
+            time.wYear.into(),
+            i32::from(time.wMonth) - 1,
+            time.wDay.into(),
+        ),
+        clock: u64::from(time.wHour) * 3600
+            + u64::from(time.wMinute) * 60
+            + u64::from(time.wSecond),
+    }
+}
+
+#[cfg(not(windows))]
 fn local(at: u64) -> Local {
     let at = at as libc::time_t;
     // SAFETY: plain numbers for which zero is valid, filled by the call.
@@ -221,37 +250,36 @@ pub fn time(at: u64) -> String {
     format!("{:02}:{:02}", clock / 3600, clock / 60 % 60)
 }
 
-/// `Сегодня`, `Вчера`, `3 декабря`.
+/// `Today`, `Yesterday`, `December 3`.
 pub fn day(at: u64, now: u64) -> String {
-    const MONTHS: [&str; 12] = [
-        "января",
-        "февраля",
-        "марта",
-        "апреля",
-        "мая",
-        "июня",
-        "июля",
-        "августа",
-        "сентября",
-        "октября",
-        "ноября",
-        "декабря",
+    let months = [
+        tr("January", "января"),
+        tr("February", "февраля"),
+        tr("March", "марта"),
+        tr("April", "апреля"),
+        tr("May", "мая"),
+        tr("June", "июня"),
+        tr("July", "июля"),
+        tr("August", "августа"),
+        tr("September", "сентября"),
+        tr("October", "октября"),
+        tr("November", "ноября"),
+        tr("December", "декабря"),
     ];
     let (then, today) = (local(at).date, local(now));
     if then == today.date {
-        return "Сегодня".into();
+        return tr("Today", "Сегодня").into();
     }
     // An hour before midnight, whatever the clocks did that night.
     if then == local(now.saturating_sub(today.clock + 3600)).date {
-        return "Вчера".into();
+        return tr("Yesterday", "Вчера").into();
     }
-    format!("{} {}", then.2, MONTHS[then.1.clamp(0, 11) as usize])
+    let month = months[then.1.clamp(0, 11) as usize];
+    trf!("{month} {}", "{} {month}", then.2)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt as _;
-
     use super::*;
 
     const NOW: u64 = 1_800_000_000;
@@ -290,11 +318,7 @@ mod tests {
         history.add("из файла", Some("a.mp3".into()), NOW + 1, true);
         history.add("  ", None, NOW + 2, true);
         assert!(!history.failed());
-        let mode = std::fs::metadata(place.file())
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
+        assert!(config::is_private(&place.file()));
 
         let mut again = place.load(NOW + 3);
         assert_eq!(again.entries(), history.entries());
@@ -357,7 +381,8 @@ mod tests {
 
     #[test]
     fn a_disk_that_refuses_is_reported() {
-        let mut history = History::load("/proc/kwispr/history.jsonl".into(), NOW);
+        let inside_a_file = std::env::current_exe().unwrap();
+        let mut history = History::load(inside_a_file.join("history.jsonl"), NOW);
         history.add("текст", None, NOW, true);
         assert!(history.failed());
         assert_eq!(history.last(), Some("текст"));
@@ -366,10 +391,10 @@ mod tests {
     #[test]
     fn days_are_named() {
         let midnight = NOW - local(NOW).clock;
-        assert_eq!(day(midnight, NOW), "Сегодня");
-        assert_eq!(day(midnight - 1, NOW), "Вчера");
+        assert_eq!(day(midnight, NOW), "Today");
+        assert_eq!(day(midnight - 1, NOW), "Yesterday");
         let earlier = day(midnight - 3 * DAY, NOW);
-        assert!(earlier.starts_with(|c: char| c.is_ascii_digit()) && earlier.contains(' '));
+        assert!(earlier.ends_with(|c: char| c.is_ascii_digit()) && earlier.contains(' '));
         assert_eq!(time(midnight), "00:00");
     }
 }

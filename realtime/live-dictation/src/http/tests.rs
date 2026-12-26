@@ -1,7 +1,4 @@
-use std::{
-    io::{Read as _, Write as _},
-    os::unix::fs::PermissionsExt as _,
-};
+use std::io::{Read as _, Write as _};
 
 use super::*;
 use crate::service::tests::{Rig, rig};
@@ -158,7 +155,7 @@ fn a_busy_port_is_told_and_the_port_is_freed_when_switched_off() {
     access.keep(url_only(port), &rig.service);
     assert_eq!(
         access.error(),
-        Some(format!("Порт {port} занят другой программой."))
+        Some(format!("Port {port} is taken by another program."))
     );
     drop(server);
     // Processes that other tests start hold a copy of the socket until they `exec`.
@@ -240,8 +237,7 @@ fn the_two_switches_are_independent_and_the_socket_is_private() {
             assert!(answers_tcp(port));
         }
         if mcp {
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
+            assert!(crate::config::is_private(&path));
         }
     }
 }
@@ -273,7 +269,10 @@ fn a_port_is_changed_while_running_and_a_busy_one_loses_nothing() {
     assert!(!access.change_port(true, busy, None, &rig.service));
     let refused = access.refused().unwrap();
     assert_eq!(refused.port, busy);
-    assert_eq!(refused.why, format!("Порт {busy} занят другой программой."));
+    assert_eq!(
+        refused.why,
+        format!("Port {busy} is taken by another program.")
+    );
     assert!(refused.free.is_some_and(|p| p != busy));
     assert!(answers_tcp(old) && answers_socket(&path));
 
