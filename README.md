@@ -74,6 +74,10 @@ included.
 
 ## A speech server of your own
 
+kwisprx itself can be that server: run `kwispr-live serve` on one computer and dictate from the
+others over Tailscale, with the text shown while you speak. See
+[Your own server](realtime/live-dictation/README.md#your-own-server). Other servers work too:
+
 Settings → Change → “Through an API” takes any OpenAI-compatible address, such as whisper.cpp's
 server or a cloud service. In `live.toml` it looks like this:
 
