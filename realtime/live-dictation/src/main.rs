@@ -31,6 +31,7 @@ mod keys;
 mod keystate;
 mod lan;
 mod lang;
+mod live;
 mod mcp;
 mod models;
 mod options;
@@ -42,6 +43,7 @@ mod recognizer;
 mod refine;
 mod remote;
 mod sample;
+mod serve;
 mod service;
 mod settings;
 mod spoken;
@@ -68,6 +70,9 @@ const USAGE: &str = "usage:
   kwispr-live [--config FILE] [--full-speed] [--model ID] --wav FILE...
                                               recognize files instead of the microphone
   kwispr-live [--config FILE] mcp             serve AI agents over stdin and stdout (MCP)
+  kwispr-live [--config FILE] serve [--model ID] [--port N] [--lan] [--show-key]
+                                              recognize for other computers, without a window;
+                                              for Tailscale only, unless --lan opens it wider
   kwispr-live ctl start|stop|toggle|cancel|settings|quit";
 
 fn logger() {
@@ -101,6 +106,7 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
     }
     let (mut path, mut print, mut full_speed, mut files) = (None, false, false, None);
     let mut model = None;
+    let mut serving = None;
     let mut launch = app::Launch::Plain;
     let mut rest = args.drain(..);
     while let Some(arg) = rest.next() {
@@ -119,6 +125,7 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
                 }
                 return mcp::run();
             }
+            "serve" => serving = Some(serve::Options::parse(rest.by_ref()).ok_or(USAGE)?),
             "--print-config" => print = true,
             "--settings" => launch = app::Launch::Settings,
             // Queued in the running copy, or in this one once it is up.
@@ -162,7 +169,7 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
     // The app itself starts on a broken file and says so in its window.
     let (config, file_error) = match loaded {
         Ok(config) => (config, None),
-        Err(error) if files.is_none() => (Config::default(), Some(error)),
+        Err(error) if files.is_none() && serving.is_none() => (Config::default(), Some(error)),
         Err(error) => return Err(error),
     };
     // SAFETY: no other thread exists yet.
@@ -173,6 +180,9 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
         }
     }
     logger();
+    if let Some(options) = serving {
+        return serve::run(config, &path, options);
+    }
     match files {
         Some(files) if !files.is_empty() => {
             let model = model.unwrap_or_else(|| config.model.clone());

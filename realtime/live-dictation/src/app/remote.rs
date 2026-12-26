@@ -8,13 +8,18 @@ use std::{
 };
 
 use super::*;
-use crate::remote::{self, ID, Remote, flow::Requests};
+use crate::{
+    live::Server,
+    remote::{self, ID, Remote, flow::Requests},
+};
 
 #[derive(Default)]
 pub(super) struct State {
     /// Set while the API is in use: whether the local model was loaded as a fallback.
     pub on: Option<bool>,
     pub requests: Requests,
+    /// Where live text comes from, instead of a model on this computer.
+    pub server: Option<Server>,
     /// Said once the text is pasted.
     pub aside: Option<String>,
     /// Kwispr has settings to take over, and whether its server is on this computer.
@@ -25,10 +30,21 @@ pub(super) struct State {
     pub check: Option<Option<Result<(), String>>>,
 }
 
+/// The server that gives live text. A model that is to stand in for the server has to hear
+/// the dictation itself, so it comes first.
+fn live_server(library: &Library, config: &Config) -> Option<Server> {
+    let stands_in =
+        config.remote.fallback && library.startup(&config.model, &config.language).is_some();
+    Server::of(&config.remote).filter(|_| !stands_in)
+}
+
 /// What the recognizer holds while the API is in use: the live GigaAM-v4, for the text
 /// while the key is held, or another live model that was chosen; else, as a fallback only,
 /// the chosen model; else nothing but the recording.
 pub(super) fn local_id(library: &Library, config: &Config) -> String {
+    if live_server(library, config).is_some() {
+        return ID.to_owned();
+    }
     [config.model.as_str(), GIGAAM]
         .into_iter()
         .filter_map(|id| library.startup(id, &config.language).filter(|m| m.id == id))
@@ -45,7 +61,8 @@ pub(super) fn spec_of(config: &Config, library: &Library, id: &str) -> Option<mo
     if id == ID {
         return Some(models::Spec {
             id: ID.into(),
-            source: models::Source::Silent,
+            source: live_server(library, config)
+                .map_or(models::Source::Silent, models::Source::Live),
         });
     }
     let model = library.catalog.get(id)?;
@@ -53,8 +70,13 @@ pub(super) fn spec_of(config: &Config, library: &Library, id: &str) -> Option<mo
 }
 
 impl State {
-    pub fn new(config: &Config) -> Self {
+    pub fn new(config: &Config, spec: Option<&models::Spec>) -> Self {
+        let server = spec.and_then(|spec| match &spec.source {
+            models::Source::Live(server) => Some(server.clone()),
+            _ => None,
+        });
         Self {
+            server,
             on: config.remote.enabled.then_some(config.remote.fallback),
             ..Default::default()
         }
@@ -62,11 +84,20 @@ impl State {
 }
 
 impl Dictation {
+    /// Remembers the server a description leads to: it tells whether its text is complete.
+    pub(super) fn follow_server(&mut self, spec: &models::Spec) {
+        self.remote.server = match &spec.source {
+            models::Source::Live(server) => Some(server.clone()),
+            _ => None,
+        };
+    }
+
     /// Loads what the newly switched way of recognizing needs.
     pub(super) fn follow_remote(&mut self) {
         let remote = &self.options.active.remote;
         let on = remote.enabled.then_some(remote.fallback);
-        if on == self.remote.on {
+        let server = live_server(&self.library, &self.options.active);
+        if on == self.remote.on && server == self.remote.server {
             return;
         }
         self.remote.on = on;
@@ -149,7 +180,18 @@ impl Dictation {
         // Without the switch the local text is only for the eyes.
         let fallback = self.options.active.remote.fallback;
         let shown = self.vocabulary.apply(raw);
-        let local = if fallback {
+        if let Some(server) = &self.remote.server {
+            if server
+                .whole
+                .swap(false, std::sync::atomic::Ordering::SeqCst)
+            {
+                self.input(Input::Transcribed { id, text: shown }, cx);
+                return;
+            }
+            log::info!("the live text is not complete: sending the recording");
+        }
+        // What came from the server before it fell silent is only a part.
+        let local = if fallback && self.remote.server.is_none() {
             shown.clone()
         } else {
             String::new()

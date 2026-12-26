@@ -37,6 +37,10 @@ const IDLE: Duration = Duration::from_secs(5 * 60);
 /// Longer recordings are cut at quiet places into pieces of at most this, in samples. Every
 /// model takes as much, and a dictation waits no longer than one piece takes.
 pub const PIECE: usize = 20 * speech_core::SAMPLE_RATE as usize;
+/// A live dictation that says nothing for this long is over.
+const SILENT: Duration = Duration::from_secs(15);
+/// The longest live dictation, as long as a recording may be.
+const LONGEST: usize = 30 * 60 * speech_core::SAMPLE_RATE as usize;
 /// What a live model is fed at once, as in dictation.
 const PACKET: usize = 2560;
 /// How often the worker looks around while it waits.
@@ -59,6 +63,8 @@ pub enum Error {
     NoModel,
     /// The model does not speak the asked language.
     Language(String),
+    /// The model recognizes only whole recordings.
+    NotLive(String),
     /// The model did not load.
     Load(String),
     Recognition,
@@ -77,6 +83,7 @@ impl std::fmt::Display for Error {
             ),
             Self::NoModel => write!(f, "no speech model is installed"),
             Self::Language(model) => write!(f, "model {model:?} does not recognize this language"),
+            Self::NotLive(model) => write!(f, "model {model:?} gives no text during speech"),
             Self::Load(why) => write!(f, "the model did not load: {why}"),
             Self::Recognition => write!(f, "recognition failed"),
             Self::Api(why) => write!(f, "the API failed: {why}"),
@@ -113,6 +120,45 @@ struct Job {
     reply: mpsc::Sender<Result<Vec<Timed>, Error>>,
 }
 
+enum Work {
+    Whole(Job),
+    Live {
+        spec: Spec,
+        /// The model is loaded and listens to this caller alone.
+        ready: mpsc::Sender<Result<(), Error>>,
+        turns: mpsc::Receiver<Turn>,
+    },
+}
+
+/// A piece of sound, or `None` for its end, and where what was heard goes.
+type Turn = (Option<Vec<f32>>, mpsc::Sender<Result<Vec<Event>, Error>>);
+
+/// A dictation of another computer, recognized while it goes on. Dropped, it is over.
+pub struct Live {
+    turns: mpsc::Sender<Turn>,
+    left: usize,
+    _place: Place,
+}
+
+impl Live {
+    fn turn(&self, samples: Option<Vec<f32>>) -> Result<Vec<Event>, Error> {
+        let (reply, answer) = mpsc::channel();
+        self.turns
+            .send((samples, reply))
+            .map_err(|_| Error::Recognition)?;
+        answer.recv().map_err(|_| Error::Recognition)?
+    }
+
+    pub fn push(&mut self, samples: Vec<f32>) -> Result<Vec<Event>, Error> {
+        self.left = (self.left.checked_sub(samples.len())).ok_or(Error::Recognition)?;
+        self.turn(Some(samples))
+    }
+
+    pub fn finish(self) -> Result<Vec<Event>, Error> {
+        self.turn(None)
+    }
+}
+
 /// A final caption and where in the recording its own clock starts, in milliseconds.
 type Timed = (u64, Transcript);
 
@@ -129,7 +175,7 @@ struct Shared {
 #[derive(Clone)]
 pub struct Service {
     shared: Arc<Shared>,
-    jobs: mpsc::Sender<Job>,
+    jobs: mpsc::Sender<Work>,
 }
 
 /// One of the [`PLACES`]; freed when dropped.
@@ -147,6 +193,11 @@ impl Drop for Place {
 impl Service {
     pub fn new(config: Config, catalog: Catalog, load: Loader) -> Self {
         Self::with_idle(config, catalog, load, IDLE)
+    }
+
+    /// For a computer that does nothing else: the model stays in memory.
+    pub fn resident(config: Config, catalog: Catalog, load: Loader) -> Self {
+        Self::with_idle(config, catalog, load, Duration::MAX)
     }
 
     fn with_idle(config: Config, catalog: Catalog, load: Loader, idle: Duration) -> Self {
@@ -328,15 +379,52 @@ impl Service {
         })
     }
 
+    /// Starts a live dictation; returns once the model listens. The model is the named one,
+    /// else that of the app, else the best live one there is.
+    pub fn live(&self, name: Option<&str>, language: Option<&str>) -> Result<Live, Error> {
+        let place = self.admit()?;
+        let (config, store) = self.settings();
+        let live = |m: &Model| m.live && store.presence(m) == Presence::Installed;
+        let id = match named(name) {
+            Some(id) => id.to_owned(),
+            None => (self.shared.catalog)
+                .best(&config.model, &config.language, live)
+                .map(|m| m.id.clone())
+                .ok_or(Error::NoModel)?,
+        };
+        let mut spec = self.choose(Some(&id), language)?.spec;
+        if !self.shared.catalog.get(&id).is_some_and(|m| m.live) {
+            return Err(Error::NotLive(id));
+        }
+        if let Source::Gguf(load) = &mut spec.source {
+            load.live = true;
+        }
+        let (ready, answer) = mpsc::channel();
+        let (turns, queue) = mpsc::channel();
+        self.jobs
+            .send(Work::Live {
+                spec,
+                ready,
+                turns: queue,
+            })
+            .map_err(|_| Error::Recognition)?;
+        answer.recv().map_err(|_| Error::Recognition)??;
+        Ok(Live {
+            turns,
+            left: LONGEST,
+            _place: place,
+        })
+    }
+
     /// Waits for the model's turn and recognizes.
     fn send(&self, chosen: &Chosen, samples: Vec<f32>) -> Result<Vec<Timed>, Error> {
         let (reply, answer) = mpsc::channel();
         self.jobs
-            .send(Job {
+            .send(Work::Whole(Job {
                 spec: chosen.spec.clone(),
                 samples,
                 reply,
-            })
+            }))
             .map_err(|_| Error::Recognition)?;
         answer.recv().map_err(|_| Error::Recognition)?
     }
@@ -433,7 +521,7 @@ fn stand_aside(shared: &Shared) {
     }
 }
 
-fn work(shared: &Shared, queue: &mpsc::Receiver<Job>, load: &Loader, idle: Duration) {
+fn work(shared: &Shared, queue: &mpsc::Receiver<Work>, load: &Loader, idle: Duration) {
     let mut held: Held = None;
     let mut used = Instant::now();
     loop {
@@ -442,7 +530,11 @@ fn work(shared: &Shared, queue: &mpsc::Receiver<Job>, load: &Loader, idle: Durat
             unload(&mut held);
         }
         match job {
-            Ok(job) => {
+            Ok(Work::Live { spec, ready, turns }) => {
+                listen(shared, load, &mut held, &spec, &ready, &turns);
+                used = Instant::now();
+            }
+            Ok(Work::Whole(job)) => {
                 let started = Instant::now();
                 let seconds = job.samples.len() as f32 / speech_core::SAMPLE_RATE as f32;
                 let result = recognize(shared, load, &mut held, &job);
@@ -474,24 +566,94 @@ fn recognize(
     job: &Job,
 ) -> Result<Vec<Timed>, Error> {
     stand_aside(shared);
-    if held.as_ref().is_none_or(|(spec, _)| *spec != job.spec) {
+    let session = hold(load, held, &job.spec)?;
+    run(shared, session, &job.samples).map_err(|error| {
+        log::error!("{error}");
+        // Loaded afresh for the next request.
         unload(held);
-        let session = load(&job.spec).map_err(|e| {
+        Error::Recognition
+    })
+}
+
+/// Whether the model in memory does for a request: one loaded for live text also takes
+/// whole recordings.
+fn does(held: &Spec, wanted: &Spec) -> bool {
+    let mut wanted = wanted.clone();
+    if let (Source::Gguf(held), Source::Gguf(wanted)) = (&held.source, &mut wanted.source) {
+        wanted.live |= held.live;
+    }
+    *held == wanted
+}
+
+/// The model of `spec`, loaded if another one was there.
+fn hold<'a>(
+    load: &Loader,
+    held: &'a mut Held,
+    spec: &Spec,
+) -> Result<&'a mut dyn StreamingSession, Error> {
+    if held.as_ref().is_none_or(|(there, _)| !does(there, spec)) {
+        unload(held);
+        let session = load(spec).map_err(|e| {
             Error::Load(match e {
                 LoadError::NoEngine(_) => "the recognition engine is not installed".into(),
                 LoadError::NoMemory(_) => "not enough memory".into(),
                 LoadError::Failed(_) => "see the log of Kwispr Live".into(),
             })
         })?;
-        *held = Some((job.spec.clone(), session));
+        *held = Some((spec.clone(), session));
     }
-    let (_, session) = held.as_mut().expect("loaded above");
-    run(shared, session.as_mut(), &job.samples).map_err(|error| {
-        log::error!("{error}");
-        // Loaded afresh for the next request.
-        unload(held);
-        Error::Recognition
-    })
+    Ok(held.as_mut().expect("loaded above").1.as_mut())
+}
+
+/// One live dictation, from the loading of its model to its end. Others wait meanwhile.
+fn listen(
+    shared: &Shared,
+    load: &Loader,
+    held: &mut Held,
+    spec: &Spec,
+    ready: &mpsc::Sender<Result<(), Error>>,
+    turns: &mpsc::Receiver<Turn>,
+) {
+    stand_aside(shared);
+    let session = match hold(load, held, spec) {
+        Ok(session) => session,
+        Err(error) => {
+            log::warn!("live request: {error}");
+            let _ = ready.send(Err(error));
+            return;
+        }
+    };
+    session.reset();
+    if ready.send(Ok(())).is_err() {
+        return;
+    }
+    let started = Instant::now();
+    let mut heard = 0;
+    // Ends also when the caller is gone.
+    while let Ok((samples, reply)) = turns.recv_timeout(SILENT) {
+        let last = samples.is_none();
+        heard += samples.as_ref().map_or(0, Vec::len);
+        let events = match samples {
+            Some(samples) => session.push(&samples),
+            None => session.finish(),
+        };
+        let failed = events.as_ref().err().map(ToString::to_string);
+        let _ = reply.send(events.map_err(|_| Error::Recognition));
+        if let Some(why) = failed {
+            log::error!("{why}");
+            unload(held);
+            return;
+        }
+        if last {
+            break;
+        }
+    }
+    log::info!(
+        "live request: {:.1} s of audio in {:.1} s with {}",
+        heard as f32 / speech_core::SAMPLE_RATE as f32,
+        started.elapsed().as_secs_f32(),
+        spec.id
+    );
 }
 
 fn finals(captions: &mut Vec<Timed>, offset: u64, events: Vec<Event>) {

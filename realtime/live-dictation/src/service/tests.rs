@@ -209,3 +209,38 @@ fn an_api_nobody_set_up_is_not_a_model() {
     let error = ask(&rig.service, request(16_000, Some("api"))).unwrap_err();
     assert_eq!(error, Error::UnknownModel("api".into()));
 }
+
+#[test]
+fn a_model_loaded_for_live_text_takes_recordings_too() {
+    let gguf = |id: &str, live| Spec {
+        id: id.into(),
+        source: Source::Gguf(speech_core::wire::Load {
+            model: id.into(),
+            language: String::new(),
+            live,
+            memory_mib: 0,
+            device: String::new(),
+        }),
+    };
+    assert!(does(&gguf("a", true), &gguf("a", false)));
+    assert!(does(&gguf("a", true), &gguf("a", true)));
+    assert!(!does(&gguf("a", false), &gguf("a", true)));
+    assert!(!does(&gguf("a", true), &gguf("b", false)));
+}
+
+#[test]
+fn a_live_dictation_keeps_the_model_and_frees_its_place() {
+    let rig = rig("live", IDLE);
+    let mut live = rig.service.live(None, None).unwrap();
+    live.push(vec![0.0; 5]).unwrap();
+    assert!(live.push(vec![0.0; LONGEST]).is_err(), "too long");
+    assert_eq!(live.finish().unwrap().len(), 1);
+    assert_eq!(
+        rig.service.live(Some(REFINER), None).err(),
+        Some(Error::NotInstalled(REFINER.into()))
+    );
+    drop(rig.service.live(None, None).unwrap());
+    assert_eq!(ask(&rig.service, request(3, None)).unwrap().text, "3");
+    assert_eq!(rig.loads.try_iter().count(), 1);
+    assert!((0..PLACES).all(|_| rig.service.admit().is_ok()));
+}

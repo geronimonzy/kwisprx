@@ -1,6 +1,10 @@
 //! What the network mode of the local URL needs: its key and the addresses to give out.
 
-use std::{io, net::Ipv4Addr, path::Path};
+use std::{
+    io,
+    net::{IpAddr, Ipv4Addr},
+    path::Path,
+};
 
 /// A new key from the system's secure random source.
 pub fn new_key() -> io::Result<String> {
@@ -34,6 +38,14 @@ pub fn same(given: &str, key: &str) -> bool {
             found | usize::from(byte ^ key[i % key.len()])
         });
     std::hint::black_box(differences) == 0
+}
+
+/// Whether the address belongs to a Tailscale network.
+pub fn in_tailscale(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]),
+        IpAddr::V6(ip) => ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+    }
 }
 
 /// The address this computer would use for the internet, and that of Tailscale. Choosing a
@@ -155,5 +167,26 @@ mod tests {
             .collect();
         assert_eq!(outside, ["enp1s0", "br0", "tailscale0"]);
         std::fs::remove_dir_all(sys).unwrap();
+    }
+
+    #[test]
+    fn addresses_of_tailscale_are_told_from_others() {
+        for ip in [
+            "100.64.0.1",
+            "100.127.255.254",
+            "fd7a:115c:a1e0::1",
+            "::ffff:100.64.0.1",
+        ] {
+            assert!(in_tailscale(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in [
+            "100.63.0.1",
+            "100.128.0.1",
+            "192.168.1.2",
+            "127.0.0.1",
+            "fd00::1",
+        ] {
+            assert!(!in_tailscale(ip.parse().unwrap()), "{ip}");
+        }
     }
 }

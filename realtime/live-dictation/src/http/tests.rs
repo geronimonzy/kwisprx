@@ -381,3 +381,15 @@ fn switching_back_to_this_computer_closes_the_network() {
     assert_eq!(ask(ip, bearer("kw-next")), None);
     assert_eq!(ask(Ipv4Addr::LOCALHOST, String::new()), Some(200));
 }
+
+#[test]
+fn live_text_needs_the_upgrade() {
+    let (server, rig) = start("http-live");
+    let host = "Host: localhost\r\n";
+    assert_eq!(get(server.port, "/v1/live", host).0, 400);
+    let other = format!("{host}Upgrade: websocket\r\n");
+    assert_eq!(get(server.port, "/v1/live", &other).0, 400);
+    let page = format!("{host}Upgrade: kwispr-live\r\nOrigin: https://example.com\r\n");
+    assert_eq!(get(server.port, "/v1/live", &page).0, 403);
+    assert_eq!(rig.loads.try_iter().count(), 0);
+}
