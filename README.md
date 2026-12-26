@@ -32,7 +32,12 @@ about 11 s for each phrase where the other two needed less than one.
 
 ### Windows
 
-There is no installer yet. To build it, you need [rustup](https://rustup.rs) and Visual Studio or its
+Download `kwispr-live-windows-x64.zip` from the
+[releases](https://github.com/geronimonzy/kwisprx/releases), unpack it anywhere and run
+`kwispr-live\bin\kwispr-live.exe`. It is not signed, so Windows may warn about an unknown publisher.
+Models run on the processor in this build.
+
+To build it yourself, you need [rustup](https://rustup.rs) and Visual Studio or its
 build tools with C++ and CMake:
 
 ```powershell
@@ -95,6 +100,8 @@ the updater and the release packages of upstream are gone.
 
 GigaAM-v4 is made from the [official weights](https://github.com/salute-developers/GigaAM) (MIT) by
 [`export-gigaam.py`](realtime/scripts/export-gigaam.py).
+
+The code that runs GigaAM-v4 is a port from LocalCaptions, used with permission.
 
 ## License
 

@@ -7,7 +7,8 @@
 #
 # Needs rustup (`rustup toolchain install 1.100.1`) and Visual Studio or its build tools with C++ and
 # CMake. With the Vulkan SDK (VULKAN_SDK is set) the engine can use graphics cards, else only the
-# processor. -Model takes a GigaAM-v4 folder made by export-gigaam.py. Quit the app first if it runs.
+# processor. The programs contain the path of cargo's folder: before -Package for others, set
+# CARGO_HOME to one without your user name and use a new CARGO_TARGET_DIR. -Model takes a GigaAM-v4 folder made by export-gigaam.py. Quit the app first if it runs.
 param([string]$Package, [string]$Model, [string]$OrtZip)
 $ErrorActionPreference = 'Stop'
 
@@ -89,6 +90,24 @@ try {
     $cpp = Split-Path ($packages | Where-Object name -eq 'transcribe-cpp-sys').manifest_path
     Copy-Item "$cpp\LICENSE" "$stage\LICENSE-transcribe-cpp.txt"
     Copy-Item "$cpp\THIRD-PARTY-LICENSES.md" "$stage\NOTICE-transcribe-cpp.md"
+    # The licences of the Rust libraries: who made what, then each text once.
+    $libraries = $packages | Where-Object source | Sort-Object name, version
+    $notice = [Text.StringBuilder]::new("Kwispr Live contains these libraries.`n`n")
+    $texts = [ordered]@{}
+    foreach ($library in $libraries) {
+        [void]$notice.Append("$($library.name) $($library.version): $($library.license); " +
+            "$($library.authors -join ', ') $($library.repository)`n")
+        Get-ChildItem -File (Split-Path $library.manifest_path) |
+            Where-Object Name -match '^(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICENSE)' | ForEach-Object {
+                $text = [IO.File]::ReadAllText($_.FullName).Replace("`r`n", "`n").Trim()
+                if (-not $texts.Contains($text)) { $texts[$text] = @() }
+                $texts[$text] += "$($library.name) $($library.version)"
+            }
+    }
+    foreach ($text in $texts.Keys) {
+        [void]$notice.Append("`n$('=' * 80)`n$($texts[$text] -join ', ')`n`n$text`n")
+    }
+    [IO.File]::WriteAllText("$stage\NOTICE-rust-libraries.txt", $notice.ToString())
 
     if ($Package) {
         # Not Compress-Archive: Windows PowerShell writes paths that other systems cannot read.
