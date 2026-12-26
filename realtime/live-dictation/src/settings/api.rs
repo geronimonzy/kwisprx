@@ -1,7 +1,9 @@
-//! «Через API»: its row on the models page and its own page. Fields save as they are typed.
+//! “Through an API”: its row on the models page and its own page. Fields save as they are typed.
 
 use super::controls::Segment;
 use super::*;
+use crate::lang::tr;
+use crate::trf;
 
 use crate::remote::{self, Kind, Remote};
 
@@ -20,12 +22,25 @@ pub(super) struct Fields {
 impl Fields {
     pub(super) fn new(subscriptions: &mut Vec<Subscription>, cx: &mut Context<Settings>) -> Self {
         let fields = Self {
-            url: cx.new(|cx| Field::new("https://…", cx).long(1000)),
-            model: cx.new(|cx| Field::new("whisper-1", cx)),
-            key: cx.new(|cx| Field::new("Без ключа", cx).long(1000).secret()),
-            language: cx.new(|cx| Field::new("Сам определит; например, ru", cx)),
-            prompt: cx.new(|cx| Field::new("Необязательно", cx).long(4096)),
-            vocabulary: cx.new(|cx| Field::new("Через запятую: Kwispr, Codex", cx).long(4096)),
+            url: cx.new(|cx| Field::new("https://…", "https://…", cx).long(1000)),
+            model: cx.new(|cx| Field::new("whisper-1", "whisper-1", cx)),
+            key: cx.new(|cx| Field::new("No key", "Без ключа", cx).long(1000).secret()),
+            language: cx.new(|cx| {
+                Field::new(
+                    "Automatic; for example, en",
+                    "Сам определит; например, ru",
+                    cx,
+                )
+            }),
+            prompt: cx.new(|cx| Field::new("Optional", "Необязательно", cx).long(4096)),
+            vocabulary: cx.new(|cx| {
+                Field::new(
+                    "Separated by commas: Kwispr, Codex",
+                    "Через запятую: Kwispr, Codex",
+                    cx,
+                )
+                .long(4096)
+            }),
         };
         for field in [
             &fields.url,
@@ -142,14 +157,18 @@ impl Settings {
         let remote = self.state.config.remote.clone();
         let on = remote.enabled;
         let line = if on || remote.configured() {
-            format!("Записи отправляются на {}", host(&remote))
+            trf!(
+                "Recordings are sent to {}",
+                "Записи отправляются на {}",
+                host(&remote)
+            )
         } else {
-            "Не настроено".into()
+            tr("Not set up", "Не настроено").into()
         };
         let setup = self
             .button(
                 "api-open".into(),
-                "Настроить",
+                tr("Set up", "Настроить"),
                 Look::Quiet,
                 colors,
                 cx,
@@ -160,7 +179,7 @@ impl Settings {
             (!on && remote.configured() && remote::target(&remote.url).is_ok()).then(|| {
                 self.button(
                     "choose-api".into(),
-                    "Выбрать",
+                    tr("Choose", "Выбрать"),
                     Look::Plain,
                     colors,
                     cx,
@@ -181,7 +200,7 @@ impl Settings {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.accent_text)
                 .child(div().size(px(8.)).rounded(px(4.)).bg(colors.coral))
-                .child("Включена")
+                .child(tr("On", "Включена"))
         });
         div()
             .flex_shrink_0()
@@ -199,11 +218,11 @@ impl Settings {
                     .text_size(px(16.))
                     .line_height(px(22.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Через API"),
+                    .child(tr("Through an API", "Через API")),
             )
             .child(
                 div().text_color(colors.muted).child(
-                    "Сервер OpenAI или OpenRouter распознаёт запись после отпускания клавиши.",
+                    tr("An OpenAI or OpenRouter server transcribes the recording after you release the key.", "Сервер OpenAI или OpenRouter распознаёт запись после отпускания клавиши."),
                 ),
             )
             .child(
@@ -222,9 +241,17 @@ impl Settings {
         let remote = self.state.config.remote.clone();
         let target = remote::target(&remote.url);
         let title = match (&target, remote.enabled) {
-            (Ok(t), true) => format!("Записи диктовки отправляются на {}", t.host),
-            (Ok(t), false) => format!("Если включить, записи будут отправляться на {}", t.host),
-            (Err(_), _) => "Укажите адрес API".into(),
+            (Ok(t), true) => trf!(
+                "Dictations are sent to {}",
+                "Записи диктовки отправляются на {}",
+                t.host
+            ),
+            (Ok(t), false) => trf!(
+                "If you turn this on, recordings will be sent to {}",
+                "Если включить, записи будут отправляться на {}",
+                t.host
+            ),
+            (Err(_), _) => tr("Enter the API address", "Укажите адрес API").into(),
         };
         let mut detail = match &target {
             Err(error) => {
@@ -234,25 +261,28 @@ impl Settings {
                     .child(caption(colors.accent_text, text));
             }
             Ok(t) if t.this_computer => {
-                "Это сервер на этом компьютере: записи не уходят в сеть.".to_owned()
+                tr("This server is on this computer: recordings do not leave it.", "Это сервер на этом компьютере: записи не уходят в сеть.").to_owned()
             }
             Ok(_) if remote.enabled => {
-                "Их слышит этот сервер. Другие программы через локальный адрес и MCP \
-                 тоже распознают через него."
+                tr("That server hears them. Other programs, through the local URL and MCP, use it too.", "Их слышит этот сервер. Другие программы через локальный адрес и MCP \
+                 тоже распознают через него.")
                     .into()
             }
-            Ok(_) => "Пока выключено, всё распознаётся на этом компьютере.".into(),
+            Ok(_) => tr("It is off for now: everything is transcribed on this computer.", "Пока выключено, всё распознаётся на этом компьютере.").into(),
         };
         if remote.enabled && self.state.pending {
-            detail += " Изменения начнут действовать после диктовки.";
+            detail += tr(
+                " Changes take effect after the dictation.",
+                " Изменения начнут действовать после диктовки.",
+            );
         }
         let on = remote.enabled;
         let toggle = self.button(
             "api-toggle".into(),
             if on {
-                "Выключить"
+                tr("Turn off", "Выключить")
             } else {
-                "Включить"
+                tr("Turn on", "Включить")
             },
             if on { Look::Plain } else { Look::Primary },
             colors,
@@ -287,13 +317,19 @@ impl Settings {
     fn kwispr_card(&mut self, colors: Palette, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let local = self.state.kwispr?;
         let text = if local {
-            "У Kwispr настроен локальный сервер на этом компьютере. Файл Kwispr не меняется."
+            tr(
+                "The older Kwispr has a local server set up on this computer. Its file is not changed.",
+                "У Kwispr настроен локальный сервер на этом компьютере. Файл Kwispr не меняется.",
+            )
         } else {
-            "Адрес, модель и ключ можно взять оттуда. Файл Kwispr не меняется."
+            tr(
+                "The address, model and key can be taken from the older Kwispr. Its file is not changed.",
+                "Адрес, модель и ключ можно взять оттуда. Файл Kwispr не меняется.",
+            )
         };
         let take = self.button(
             "api-import".into(),
-            "Взять настройки из Kwispr",
+            tr("Import from Kwispr", "Взять настройки из Kwispr"),
             Look::Plain,
             colors,
             cx,
@@ -317,29 +353,45 @@ impl Settings {
         let chat = r.kind == Kind::OpenrouterChat;
         let mut found = Vec::new();
         if chat && r.max_tokens > 0 {
-            found.push(format!("не больше {} токенов", r.max_tokens));
+            found.push(trf!(
+                "at most {} tokens",
+                "не больше {} токенов",
+                r.max_tokens
+            ));
         }
         if chat && !r.reasoning_effort.is_empty() {
-            found.push(format!("рассуждения: {}", r.reasoning_effort));
+            found.push(trf!("reasoning: {}", "рассуждения: {}", r.reasoning_effort));
         }
         if chat && r.allow_empty {
-            found.push("пустой ответ считается тишиной".into());
+            found.push(
+                tr(
+                    "an empty answer counts as silence",
+                    "пустой ответ считается тишиной",
+                )
+                .into(),
+            );
         }
         if !r.http_referer.is_empty() || !r.app_title.is_empty() {
-            found.push("имя приложения в заголовках".into());
+            found.push(
+                tr(
+                    "the app’s name in the headers",
+                    "имя приложения в заголовках",
+                )
+                .into(),
+            );
         }
         if !chat && r.local_stt {
-            found.push("локальный сервер Kwispr".into());
+            found.push(tr("local Kwispr server", "локальный сервер Kwispr").into());
         }
         if r.max_attempts < 3 {
-            found.push(format!("попыток: {}", r.max_attempts));
+            found.push(trf!("attempts: {}", "попыток: {}", r.max_attempts));
         }
         if found.is_empty() {
             return None;
         }
         let clear = self.button(
             "api-extras".into(),
-            "Убрать",
+            tr("Remove", "Убрать"),
             Look::Quiet,
             colors,
             cx,
@@ -360,7 +412,11 @@ impl Settings {
                 }));
             },
         );
-        let text = format!("Ещё из Kwispr: {}.", found.join(", "));
+        let text = trf!(
+            "Also from Kwispr: {}.",
+            "Ещё из Kwispr: {}.",
+            found.join(", ")
+        );
         Some(
             div()
                 .flex()
@@ -374,7 +430,11 @@ impl Settings {
     fn server_card(&mut self, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
         let kind = self.state.config.remote.kind;
         let segments = [
-            (Kind::OpenaiTranscriptions, "Как у OpenAI", 140.),
+            (
+                Kind::OpenaiTranscriptions,
+                tr("OpenAI style", "Как у OpenAI"),
+                140.,
+            ),
             (Kind::OpenrouterChat, "OpenRouter", 130.),
         ]
         .into_iter()
@@ -390,9 +450,9 @@ impl Settings {
         let show = self.button(
             "api-show".into(),
             if hidden {
-                "Показать"
+                tr("Show", "Показать")
             } else {
-                "Скрыть"
+                tr("Hide", "Скрыть")
             },
             Look::Quiet,
             colors,
@@ -414,7 +474,7 @@ impl Settings {
         let checking = matches!(self.state.check, Some(None));
         let check = self.button(
             "api-check".into(),
-            "Проверить",
+            tr("Test", "Проверить"),
             Look::Plain,
             colors,
             cx,
@@ -426,28 +486,45 @@ impl Settings {
         );
         let (outcome, bad) = match &self.state.check {
             None => (
-                "Отправит короткий сгенерированный сигнал, не микрофон.".to_owned(),
+                tr(
+                    "Sends a short generated tone, not your microphone.",
+                    "Отправит короткий сгенерированный сигнал, не микрофон.",
+                )
+                .to_owned(),
                 false,
             ),
-            Some(None) => ("Проверяю…".into(), false),
-            Some(Some(Ok(()))) => ("Сервер ответил: всё работает.".into(), false),
-            Some(Some(Err(error))) => (format!("Не получилось: {error}."), true),
+            Some(None) => (tr("Checking…", "Проверяю…").into(), false),
+            Some(Some(Ok(()))) => (
+                tr(
+                    "The server answered: everything works.",
+                    "Сервер ответил: всё работает.",
+                )
+                .into(),
+                false,
+            ),
+            Some(Some(Err(error))) => (
+                trf!("It did not work: {error}.", "Не получилось: {error}."),
+                true,
+            ),
         };
         card(colors)
             .child(kinds)
-            .child(labelled("Адрес", self.api.url.clone()))
-            .child(labelled("Модель", self.api.model.clone()))
-            .child(labelled("Ключ", key))
-            .children((!chat).then(|| labelled("Язык", self.api.language.clone())))
+            .child(labelled(tr("Address", "Адрес"), self.api.url.clone()))
+            .child(labelled(tr("Model", "Модель"), self.api.model.clone()))
+            .child(labelled(tr("Key", "Ключ"), key))
+            .children((!chat).then(|| labelled(tr("Language", "Язык"), self.api.language.clone())))
             .child(labelled(
                 if chat {
-                    "Инструкция"
+                    tr("Instructions", "Инструкция")
                 } else {
-                    "Подсказка"
+                    tr("Prompt", "Подсказка")
                 },
                 self.api.prompt.clone(),
             ))
-            .child(labelled("Словарь", self.api.vocabulary.clone()))
+            .child(labelled(
+                tr("Vocabulary", "Словарь"),
+                self.api.vocabulary.clone(),
+            ))
             .children(self.extras(colors, cx))
             .child(
                 div().flex().items_center().gap(px(12.)).child(check).child(
@@ -471,18 +548,27 @@ impl Settings {
             (self.state.models.iter()).any(|m| m.status == crate::models::Status::Installed);
         let (detail, bad) = if !on {
             (
-                "Сейчас при ошибке ничего не вставляется. Запись остаётся в памяти: \
+                tr(
+                    "If the API fails now, nothing is pasted. The recording stays in memory: you can retry it from the tray menu.",
+                    "Сейчас при ошибке ничего не вставляется. Запись остаётся в памяти: \
                  повторить можно из трея.",
+                ),
                 false,
             )
         } else if local {
             (
-                "Вставится текст локальной модели. Запись тоже можно повторить из трея.",
+                tr(
+                    "The local model’s text is pasted. You can also retry the recording from the tray menu.",
+                    "Вставится текст локальной модели. Запись тоже можно повторить из трея.",
+                ),
                 false,
             )
         } else {
             (
-                "Локальной модели нет: скачайте GigaAM-v4 на странице «Модели».",
+                tr(
+                    "There is no local model: download one on the Models page.",
+                    "Локальной модели нет: скачайте GigaAM-v4 на странице «Модели».",
+                ),
                 true,
             )
         };
@@ -499,11 +585,10 @@ impl Settings {
                         .flex()
                         .flex_col()
                         .gap(px(2.))
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("Если API не отвечает, распознать на компьютере"),
-                        )
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(
+                            "If the API does not answer, transcribe on this computer",
+                            "Если API не отвечает, распознать на компьютере",
+                        )))
                         .child(caption(
                             if bad {
                                 colors.accent_text
@@ -519,7 +604,7 @@ impl Settings {
 
     pub(super) fn api_page(&mut self, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
         let back = self.back_button(colors, cx);
-        let header = page_header(back, "Через API");
+        let header = page_header(back, tr("Through an API", "Через API"));
         let scroll = div()
             .id("api")
             .size_full()

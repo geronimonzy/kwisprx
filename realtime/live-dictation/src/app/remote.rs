@@ -1,6 +1,7 @@
 //! Dictation through the API. The local model, if there is one, listens as usual: its text
 //! is shown while the key is held and is what gets pasted when the API fails.
 
+use crate::lang::tr;
 use std::{
     sync::{Arc, atomic::AtomicBool},
     time::Instant,
@@ -20,20 +21,21 @@ pub(super) struct State {
     pub kwispr: Option<bool>,
     /// Grows when settings were taken over, so that the window fills its fields anew.
     pub imports: u64,
-    /// «Проверить»: under way, or its outcome.
+    /// “Test”: under way, or its outcome.
     pub check: Option<Option<Result<(), String>>>,
 }
 
 /// What the recognizer holds while the API is in use: the live GigaAM-v4, for the text
-/// while the key is held; else, as a fallback only, the chosen model; else nothing but the
-/// recording.
+/// while the key is held, or another live model that was chosen; else, as a fallback only,
+/// the chosen model; else nothing but the recording.
 pub(super) fn local_id(library: &Library, config: &Config) -> String {
-    library
-        .startup(DEFAULT)
-        .filter(|m| m.id == DEFAULT)
+    [config.model.as_str(), GIGAAM]
+        .into_iter()
+        .filter_map(|id| library.startup(id, &config.language).filter(|m| m.id == id))
+        .find(|model| model.live && model.knows(&config.language))
         .or_else(|| {
             (config.remote.fallback)
-                .then(|| library.startup(&config.model))
+                .then(|| library.startup(&config.model, &config.language))
                 .flatten()
         })
         .map_or_else(|| ID.to_owned(), |m| m.id.clone())
@@ -76,7 +78,7 @@ impl Dictation {
             local_id(&self.library, &self.options.active)
         } else {
             let chosen = &self.options.active.model;
-            match self.library.startup(chosen) {
+            match self.library.startup(chosen, &self.options.active.language) {
                 Some(model) => model.id.clone(),
                 None => return,
             }
@@ -156,7 +158,7 @@ impl Dictation {
             let short = local.trim().is_empty();
             self.input(Input::Transcribed { id, text: local }, cx);
             if short {
-                self.error("Слишком коротко".into(), cx);
+                self.error(tr("Too short", "Слишком коротко").into(), cx);
             }
             return;
         }

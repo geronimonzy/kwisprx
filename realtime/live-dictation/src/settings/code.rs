@@ -1,6 +1,7 @@
 //! A block of text to paste somewhere: dark in both themes, like the stage. A click anywhere
 //! on it copies what it shows; a prompt is not part of that.
 
+use crate::lang::tr;
 use std::{
     ops::Range,
     path::{Path, PathBuf},
@@ -11,7 +12,7 @@ use std::{
 use super::*;
 use gpui::{ClipboardItem, HighlightStyle, Role, StyledText};
 
-/// How long «Скопировано» stays.
+/// How long “Copied” stays.
 const COPIED: Duration = Duration::from_secs(2);
 
 /// What a piece of the text is, for its colour.
@@ -224,9 +225,9 @@ impl Settings {
             .line_height(px(14.))
             .text_color(if done { ink.accent_text } else { ink.muted })
             .child(if done {
-                "Скопировано ✓"
+                tr("Copied ✓", "Скопировано ✓")
             } else {
-                "Нажмите, чтобы скопировать"
+                tr("Click to copy", "Нажмите, чтобы скопировать")
             });
         let text_row = div()
             .flex_1()
@@ -254,7 +255,7 @@ impl Settings {
         })
         .role(Role::Button)
         .aria_label(if done {
-            "Скопировано"
+            tr("Copied", "Скопировано")
         } else {
             label
         })

@@ -1,10 +1,9 @@
-//! Downloads against a local HTTP server, installation and what `kwispr-models.py` sees.
+//! Downloads against a local HTTP server, and installation.
 
 use std::{
     io::{BufRead as _, BufReader, Write as _},
     net::TcpListener,
     path::{Path, PathBuf},
-    process::Command,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -17,9 +16,9 @@ use sha2::{Digest as _, Sha256};
 
 use super::{
     Library, Report, Status,
-    catalog::{Catalog, Group, Kind, Model, Part},
+    catalog::{Catalog, Group, Kind, Model, Part, Text},
     download::{Downloads, Progress, Settings},
-    store::{Presence, Store, hex, kde_models},
+    store::{Presence, Store, hex},
 };
 
 /// The `Range` of every request.
@@ -150,13 +149,13 @@ fn part(name: &str, content: &[u8]) -> Part {
 fn model(kind: Kind, url: &str, parts: Vec<Part>) -> Model {
     Model {
         id: "test-model".into(),
-        name: "Test".into(),
+        name: Text::Same("Test".into()),
         group: Group::Main,
         live: false,
         kind,
-        description: String::new(),
-        languages: String::new(),
-        language: String::new(),
+        description: Text::None,
+        languages: Text::None,
+        speaks: Vec::new(),
         memory_mib: 0,
         revision: String::new(),
         urls: vec![url.into()],
@@ -302,7 +301,7 @@ fn a_bad_checksum_installs_nothing() {
     run.downloads.start(&model);
     let (_, end) = run.end();
     assert!(
-        matches!(&end, Progress::Failed(m) if m.contains("контрольная сумма")),
+        matches!(&end, Progress::Failed(m) if m.contains("checksum")),
         "{end:?}"
     );
     assert!(!root.join("models/m.gguf").exists());
@@ -326,7 +325,7 @@ fn no_space_is_said_before_anything_is_fetched() {
     run.downloads.start(&model);
     let (_, end) = run.end();
     assert!(
-        matches!(&end, Progress::Failed(m) if m.contains("Мало места")),
+        matches!(&end, Progress::Failed(m) if m.contains("Not enough disk space")),
         "{end:?}"
     );
     assert!(server.ranges.lock().unwrap().is_empty());
@@ -351,7 +350,7 @@ fn server_errors_and_no_connection_are_words_for_the_user() {
     run.downloads.start(&broken);
     let (_, end) = run.end();
     assert!(
-        matches!(&end, Progress::Failed(m) if m.contains("Нет связи")),
+        matches!(&end, Progress::Failed(m) if m.contains("No connection")),
         "{end:?}"
     );
     // A second mirror takes over.
@@ -507,7 +506,7 @@ fn the_library_follows_disk_and_downloads() {
         let _ = sender.send(r);
     });
     assert_eq!(library.status("test-model"), Some(&Status::Absent));
-    assert!(library.startup("test-model").is_none());
+    assert!(library.startup("test-model", "en").is_none());
     library.download("test-model");
     assert_eq!(library.status("test-model"), Some(&Status::Queued));
     let apply_until = |library: &mut Library, wanted: Status| {
@@ -517,73 +516,12 @@ fn the_library_follows_disk_and_downloads() {
         }
     };
     apply_until(&mut library, Status::Installed);
-    assert_eq!(library.startup("gone").map(|m| m.id.as_str()), None);
-    assert!(library.startup("test-model").is_some());
+    assert_eq!(
+        library.startup("gone", "en").map(|m| m.id.as_str()),
+        Some("test-model")
+    );
+    assert!(library.startup("test-model", "en").is_some());
     library.delete("test-model").unwrap();
     assert_eq!(library.status("test-model"), Some(&Status::Absent));
     assert!(std::fs::read_dir(&store.models).unwrap().next().is_none());
-}
-
-#[test]
-fn only_the_two_model_keys_of_kde_whisper_are_read() {
-    let root = temporary();
-    let path = root.join("config.env");
-    std::fs::write(
-        &path,
-        "KWISPR_API_KEY=secret\nexport KWISPR_MODEL=\"Qwen3-ASR-1.7B\"\n\
-         KWISPR_MEETING_MODEL=whisper-large-v3-turbo # local\nKWISPR_MODEL_DIR=/x\n",
-    )
-    .unwrap();
-    assert_eq!(
-        kde_models(&path),
-        ["qwen3-asr-1.7b", "whisper-large-v3-turbo"]
-    );
-    assert!(kde_models(&root.join("none")).is_empty());
-}
-
-/// The script of the KDE side must see what we install, and the other way round.
-#[test]
-fn kwispr_models_py_lists_and_verifies_our_install() {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../kwispr-models.py");
-    if Command::new("python3").arg("--version").output().is_err() {
-        eprintln!("skipped: no python3 here");
-        return;
-    }
-    let root = temporary();
-    let content = bytes(80_000, 14);
-    let server = serve(content.clone());
-    let store = store(&root);
-    let model = model(Kind::Gguf, &server.url, vec![part("m.gguf", &content)]);
-    let run = Run::new(&store, settings());
-    run.downloads.start(&model);
-    assert_eq!(run.end().1, Progress::Done);
-    let catalog = serde_json::json!({
-        "catalog_version": 2,
-        "models": [{
-            "id": "owner/test", "slug": "test-model", "name": "Test",
-            "revision": "0123456789012345678901234567890123456789",
-            "default_quant": "Q8_0",
-            "files": [{"filename": "m.gguf", "quant": "Q8_0",
-                       "size_bytes": content.len(), "sha256": sha(&content)}],
-        }],
-    });
-    let path = root.join("catalog.json");
-    std::fs::write(&path, catalog.to_string()).unwrap();
-    for (command, expected) in [
-        ("list", "test-model\tinstalled"),
-        ("verify", "test-model: ok"),
-    ] {
-        let output = Command::new("python3")
-            .arg("-I")
-            .arg(&script)
-            .arg("--catalog")
-            .arg(&path)
-            .arg("--model-dir")
-            .arg(&store.models)
-            .arg(command)
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&output.stdout);
-        assert!(output.status.success() && said.contains(expected), "{said}");
-    }
 }

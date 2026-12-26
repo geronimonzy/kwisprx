@@ -7,14 +7,16 @@ publish = false
 [dependencies]
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 unicode-general-category = "1"
-transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["dynamic-backends", "vulkan"], optional = true }
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["dynamic-backends"], optional = true }
 
 [features]
 # Registers the CUDA execution provider; needs a CUDA build of ONNX Runtime at run time.
 cuda = ["ort/cuda"]
 # The GGUF engine and the `kwispr-engine` process, which also runs GigaAM-v4 on CUDA;
-# needs cmake and the Vulkan SDK to build.
+# needs cmake to build. By itself it runs models on the processor.
 transcribe-cpp = ["dep:transcribe-cpp", "cuda"]
+# Runs them on graphics cards too; needs the Vulkan SDK to build.
+vulkan = ["transcribe-cpp", "transcribe-cpp/vulkan"]
 
 [[bin]]
 name = "kwispr-engine"

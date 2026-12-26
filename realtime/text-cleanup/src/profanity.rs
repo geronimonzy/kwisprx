@@ -66,8 +66,11 @@ const EXACT: &[&str] = &[
 
 /// Whether a single word is obscene. Case and ё/е do not matter.
 pub fn is_profane(word: &str) -> bool {
-    let word = fold(word);
-    word.split('-').any(profane_part)
+    word_is_profane(&fold(word)) || crate::english::is_profane(word)
+}
+
+fn word_is_profane(folded: &str) -> bool {
+    folded.split('-').any(profane_part)
 }
 
 /// Ordinary words that begin like a stem: the egg dish "дрочёна" and the old
@@ -119,14 +122,19 @@ fn is_eb(w: &str) -> bool {
     })
 }
 
+fn obscene(token: &Token) -> bool {
+    if token.word.is_empty() {
+        !token.core.contains('*') && crate::english::is_profane(&token.core)
+    } else {
+        word_is_profane(&token.word)
+    }
+}
+
 /// Words that are removed together with a following "хуй".
 const HU_PREPOSITIONS: &[&str] = &["на", "по", "ни", "до", "за"];
 
 pub(crate) fn removals(tokens: &[Token]) -> Vec<bool> {
-    let mut marks: Vec<bool> = tokens
-        .iter()
-        .map(|t| !t.word.is_empty() && is_profane(&t.word))
-        .collect();
+    let mut marks: Vec<bool> = tokens.iter().map(obscene).collect();
     for i in 1..tokens.len() {
         let (prev, t) = (&tokens[i - 1], &tokens[i]);
         if marks[i]
@@ -152,7 +160,7 @@ pub(crate) fn removals(tokens: &[Token]) -> Vec<bool> {
 pub(crate) fn mask(tokens: &mut [Token]) -> bool {
     let mut changed = false;
     for t in tokens {
-        if !t.word.is_empty() && is_profane(&t.word) {
+        if obscene(t) {
             let mut chars = t.core.chars();
             let first = chars.next();
             t.core = first

@@ -16,6 +16,18 @@ pub mod wire;
 
 use std::path::PathBuf;
 
+/// A program that runs behind the scenes: on Windows it opens no console window.
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+    }
+    command
+}
+
 /// The only input rate sessions accept.
 pub const SAMPLE_RATE: u32 = 16_000;
 

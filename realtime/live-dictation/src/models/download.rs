@@ -2,15 +2,19 @@
 //! broken connection and a restart and is continued by an HTTP range; the files move into place
 //! only when every checksum matches. Proxies come from the environment.
 
+use crate::lang::{decimal, tr};
+use crate::trf;
 use std::{
     collections::VecDeque,
     fs::{File, OpenOptions},
     io::{Read, Write as _},
-    os::unix::ffi::OsStrExt as _,
     path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex, mpsc},
     time::{Duration, Instant},
 };
+
+#[cfg(not(windows))]
+use std::os::unix::ffi::OsStrExt as _;
 
 use super::{
     catalog::{Model, Part},
@@ -69,6 +73,17 @@ impl Default for Settings {
     }
 }
 
+#[cfg(windows)]
+pub fn free_space(path: &Path) -> Option<u64> {
+    use windows::{Win32::Storage::FileSystem::GetDiskFreeSpaceExW, core::HSTRING};
+    let existing = path.ancestors().find(|p| p.exists())?;
+    let mut free = 0;
+    // SAFETY: a string and a number that live through the call.
+    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(existing), Some(&mut free), None, None) }.ok()?;
+    Some(free)
+}
+
+#[cfg(not(windows))]
 pub fn free_space(path: &Path) -> Option<u64> {
     let existing = path.ancestors().find(|p| p.exists())?;
     let name = std::ffi::CString::new(existing.as_os_str().as_bytes()).ok()?;
@@ -85,11 +100,11 @@ pub fn free_space(path: &Path) -> Option<u64> {
 pub fn bytes_text(bytes: u64) -> String {
     let megabytes = bytes as f64 / 1e6;
     if megabytes >= 995. {
-        format!("{:.1} ГБ", megabytes / 1000.).replace('.', ",")
+        decimal(trf!("{:.1} GB", "{:.1} ГБ", megabytes / 1000.))
     } else if megabytes >= 1. {
-        format!("{megabytes:.0} МБ")
+        trf!("{megabytes:.0} MB", "{megabytes:.0} МБ")
     } else {
-        format!("{:.0} КБ", bytes as f64 / 1e3)
+        trf!("{:.0} KB", "{:.0} КБ", bytes as f64 / 1e3)
     }
 }
 
@@ -204,14 +219,26 @@ enum Ended {
 }
 
 fn disk(error: std::io::Error) -> Ended {
-    Ended::Failed(if error.raw_os_error() == Some(libc::ENOSPC) {
-        "Закончилось место на диске. Освободите его и нажмите «Продолжить».".into()
+    Ended::Failed(if error.kind() == std::io::ErrorKind::StorageFull {
+        tr(
+            "The disk is full. Free some space and press “Continue”.",
+            "Закончилось место на диске. Освободите его и нажмите «Продолжить».",
+        )
+        .into()
     } else {
-        format!("Не удалось записать файл на диск ({error}).")
+        trf!(
+            "Could not write the file to disk ({error}).",
+            "Не удалось записать файл на диск ({error})."
+        )
     })
 }
 
-const NO_CONNECTION: &str = "Нет связи с сервером. Проверьте интернет и нажмите «Продолжить».";
+fn no_connection() -> &'static str {
+    tr(
+        "No connection to the server. Check the internet and press “Continue”.",
+        "Нет связи с сервером. Проверьте интернет и нажмите «Продолжить».",
+    )
+}
 
 /// Why one request stopped short.
 enum Broken {
@@ -290,7 +317,8 @@ impl Worker {
         if let Some(free) = (self.settings.free)(&staging)
             && free < need + 50_000_000
         {
-            return Err(Ended::Failed(format!(
+            return Err(Ended::Failed(trf!(
+                "Not enough disk space: {} needed, {} free.",
                 "Мало места на диске: нужно {}, свободно {}.",
                 bytes_text(need + 50_000_000),
                 bytes_text(free)
@@ -324,7 +352,7 @@ impl Worker {
                 let _ = std::fs::remove_file(&partial);
                 let _ = std::fs::remove_file(&file);
                 return Err(Ended::Failed(
-                    "Скачанный файл повреждён: не совпала контрольная сумма. Скачайте ещё раз."
+                    tr("The downloaded file is damaged: its checksum does not match. Download it again.", "Скачанный файл повреждён: не совпала контрольная сумма. Скачайте ещё раз.")
                         .into(),
                 ));
             }
@@ -399,10 +427,14 @@ impl Worker {
             .1
             .into_reader()
             .read_exact(&mut bytes)
-            .map_err(|_| Broken::Again(NO_CONNECTION.into()))?;
+            .map_err(|_| Broken::Again(no_connection().into()))?;
         if bytes[..4] != *b"PK\x03\x04" {
             return Err(Broken::Ended(Ended::Failed(
-                "Файл на сервере не тот, что ожидался.".into(),
+                tr(
+                    "The file on the server is not the expected one.",
+                    "Файл на сервере не тот, что ожидался.",
+                )
+                .into(),
             )));
         }
         let length = |at: usize| u64::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]));
@@ -421,7 +453,7 @@ impl Worker {
             .call()
             .map_err(|error| {
                 log::warn!("download: {error}");
-                Broken::Again(NO_CONNECTION.into())
+                Broken::Again(no_connection().into())
             })?;
         Ok((response.status().as_u16(), response.into_body()))
     }
@@ -486,7 +518,7 @@ impl Worker {
                     meter.add(count);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) if heard.elapsed() < self.settings.stall => {}
-                _ => return Err(Broken::Again(NO_CONNECTION.into())),
+                _ => return Err(Broken::Again(no_connection().into())),
             }
         }
         file.flush().map_err(disk)?;
@@ -495,7 +527,10 @@ impl Worker {
 }
 
 fn status_text(code: u16) -> String {
-    format!("Сервер ответил ошибкой {code}. Попробуйте позже.")
+    trf!(
+        "The server returned error {code}. Try again later.",
+        "Сервер ответил ошибкой {code}. Попробуйте позже."
+    )
 }
 
 fn status(code: u16) -> Broken {

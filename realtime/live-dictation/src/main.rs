@@ -1,28 +1,41 @@
-//! Live dictation for KDE Wayland: hold a key, watch the text grow, release, paste.
+//! Live dictation: hold a key, watch the text grow, release, paste. For KDE on Wayland, and
+//! for Windows, whose own modules are in `win/`.
+
+// Started from the menu or at login, it has no console window; `main` borrows the one of a
+// terminal.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
+#[cfg_attr(windows, path = "win/audio.rs")]
 mod audio;
+#[cfg_attr(windows, path = "win/autostart.rs")]
 mod autostart;
 // The settings page that will call it is being built apart; drop the allow with it.
 mod clients;
+#[cfg(not(windows))]
 mod clipboard;
 mod compute;
 mod config;
 mod control;
 mod cuda;
+#[cfg_attr(windows, path = "win/devices.rs")]
 mod devices;
 mod files;
 mod history;
+#[cfg_attr(windows, path = "win/hotkey.rs")]
 mod hotkey;
 mod http;
 mod instance;
 mod keys;
+#[cfg(not(windows))]
 mod keystate;
 mod lan;
+mod lang;
 mod mcp;
 mod models;
 mod options;
 mod overlay;
+#[cfg_attr(windows, path = "win/paste.rs")]
 mod paste;
 mod quiet;
 mod recognizer;
@@ -31,10 +44,11 @@ mod remote;
 mod sample;
 mod service;
 mod settings;
+mod spoken;
 mod state;
 mod theme;
+#[cfg_attr(windows, path = "win/tray.rs")]
 mod tray;
-mod update;
 mod wav;
 mod words;
 
@@ -170,6 +184,13 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
 }
 
 fn main() {
+    // SAFETY: takes a constant; without a parent console it fails, which is fine.
+    #[cfg(windows)]
+    let _ = unsafe {
+        windows::Win32::System::Console::AttachConsole(
+            windows::Win32::System::Console::ATTACH_PARENT_PROCESS,
+        )
+    };
     if let Err(error) = run(std::env::args().skip(1).collect()) {
         eprintln!("{error}");
         std::process::exit(1);

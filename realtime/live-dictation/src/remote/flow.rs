@@ -1,6 +1,8 @@
 //! Which request is under way, what is pasted for its answer and which recording is kept
-//! for «Повторить». No window and no threads, so that all of it can be tested.
+//! for “Try again”. No window and no threads, so that all of it can be tested.
 
+use crate::lang::tr;
+use crate::trf;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -98,15 +100,21 @@ impl Requests {
             }
             Err(error) => {
                 self.failed = Some(pending.audio);
-                let again = "Запись можно повторить из трея.";
+                let again = tr(
+                    "You can retry the recording from the tray menu.",
+                    "Запись можно повторить из трея.",
+                );
                 if pending.local.trim().is_empty() {
                     // A repeated request has had its local text already.
                     let why = if pending.retry || !fallback {
                         ""
                     } else if no_model {
-                        " Локальной модели нет."
+                        tr(" There is no local model.", " Локальной модели нет.")
                     } else {
-                        " Локально ничего не распознано."
+                        tr(
+                            " Nothing was recognized locally.",
+                            " Локально ничего не распознано.",
+                        )
                     };
                     Outcome {
                         error: Some(format!("API: {error}.{why} {again}")),
@@ -115,7 +123,10 @@ impl Requests {
                 } else {
                     Outcome {
                         text: pending.local,
-                        aside: Some(format!("Вставлено без API: {error}. {again}")),
+                        aside: Some(trf!(
+                            "Pasted without the API: {error}. {again}",
+                            "Вставлено без API: {error}. {again}"
+                        )),
                         error: None,
                     }
                 }

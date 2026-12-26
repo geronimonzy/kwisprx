@@ -2,6 +2,7 @@
 
 use crate::{
     config::{Config, Mode, PasteMethod, Profanity},
+    lang::Interface,
     remote::Remote,
     words::OwnWord,
 };
@@ -10,6 +11,10 @@ use crate::{
 /// counts only once KGlobalAccel has granted it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
+    /// The language of the app itself.
+    Interface(Interface),
+    /// The language the user speaks.
+    Language(String),
     Mode(Mode),
     Device(String),
     Paste(PasteMethod),
@@ -39,7 +44,6 @@ pub enum Change {
     FileSpeakers(bool),
     FilePeople(u32),
     History(bool),
-    AutoUpdate(bool),
     /// The model that has just been loaded.
     Model(String),
 }
@@ -47,6 +51,8 @@ pub enum Change {
 impl Change {
     pub fn apply(self, config: &mut Config) {
         match self {
+            Self::Interface(value) => config.interface = value,
+            Self::Language(value) => config.language = value,
             Self::Mode(value) => config.mode = value,
             Self::Device(value) => config.audio_device = value,
             Self::Paste(value) => config.paste = value,
@@ -65,7 +71,6 @@ impl Change {
             Self::Words(value) => config.words = value,
             Self::Remote(value) => config.remote = *value,
             Self::History(value) => config.history = value,
-            Self::AutoUpdate(value) => config.auto_update = value,
             Self::Model(value) => config.model = value,
             Self::FileModel(value) => config.file_model = value,
             Self::FileSpeakers(value) => config.file_speakers = value,
@@ -111,7 +116,10 @@ mod tests {
 
     #[test]
     fn a_change_waits_for_the_end_of_the_dictation() {
-        let mut options = Options::new(Config::default());
+        let mut options = Options::new(Config {
+            paste: PasteMethod::ShiftInsert,
+            ..Config::default()
+        });
         let mut machine = Machine::new(options.active.mode);
         machine.handle(Input::Start);
         Change::Mode(Mode::Toggle).apply(&mut options.wanted);

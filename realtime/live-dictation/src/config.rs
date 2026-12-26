@@ -2,14 +2,13 @@
 
 use std::{
     io::Write as _,
-    os::unix::fs::OpenOptionsExt as _,
     path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
 use text_cleanup::ProfanityMode;
 
-use crate::{keys::Hotkey, remote::Remote, words::OwnWord};
+use crate::{keys::Hotkey, lang::Interface, remote::Remote, words::OwnWord};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -45,6 +44,10 @@ pub enum DeviceKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    /// The language of the app itself.
+    pub interface: Interface,
+    /// The language the user speaks, as ISO 639-1; "auto" is several of them.
+    pub language: String,
     /// Catalogue id of the chosen model.
     pub model: String,
     /// Where GGUF models are, shared with `kwispr-models.py`.
@@ -95,41 +98,75 @@ pub struct Config {
     pub words: Vec<OwnWord>,
     /// Recognized texts are kept for a while, to be copied again.
     pub history: bool,
-    /// New versions are installed without being asked for, where that needs no password.
+    /// Of an updater that is gone: files that have it still load.
+    #[serde(skip_serializing)]
+    #[allow(dead_code)]
     pub auto_update: bool,
     /// Recognition through an API; off unless the user chooses it.
     pub remote: Remote,
 }
 
+/// An environment variable that names a directory.
+fn directory(variable: &str) -> Option<PathBuf> {
+    std::env::var_os(variable)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME")
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
         .unwrap_or_default()
 }
 
 pub fn config_home() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".config"))
+    if cfg!(windows) {
+        return directory("APPDATA").unwrap_or_else(|| home().join(r"AppData\Roaming"));
+    }
+    directory("XDG_CONFIG_HOME").unwrap_or_else(|| home().join(".config"))
+}
+
+/// Where programs keep the data of this user on this computer.
+pub fn data_home() -> PathBuf {
+    if cfg!(windows) {
+        return directory("LOCALAPPDATA").unwrap_or_else(|| home().join(r"AppData\Local"));
+    }
+    directory("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share"))
+}
+
+/// For the lock and the sockets: only this user can open it. `None` if there is none.
+pub fn runtime_home() -> Option<PathBuf> {
+    if cfg!(windows) {
+        let run = data_home().join(r"kwispr-live\run");
+        std::fs::create_dir_all(&run).ok()?;
+        return Some(run);
+    }
+    directory("XDG_RUNTIME_DIR")
 }
 
 /// `$XDG_STATE_HOME/kwispr-live`: what the app keeps for itself between its runs.
 pub fn state_dir() -> PathBuf {
-    std::env::var_os("XDG_STATE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
+    if cfg!(windows) {
+        return data_home().join(crate::instance::name()).join("state");
+    }
+    directory("XDG_STATE_HOME")
         .unwrap_or_else(|| home().join(".local/state"))
         .join(crate::instance::name())
 }
 
 fn runtime_dir() -> PathBuf {
+    if cfg!(windows) {
+        return data_home().join("kwispr-live");
+    }
     home().join(".local/share/kwispr-live")
 }
 
 /// The ONNX Runtime installed with `program`, in `lib/` beside its `bin/` (a package or
 /// `setup-dev.sh`); else the per-user one, for a program run from a build directory.
 fn ort_library(program: &Path) -> PathBuf {
+    if cfg!(windows) {
+        return program.with_file_name("onnxruntime.dll");
+    }
     program
         .parent()
         .and_then(Path::parent)
@@ -141,7 +178,9 @@ fn ort_library(program: &Path) -> PathBuf {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            model: crate::models::catalog::DEFAULT.into(),
+            interface: Interface::English,
+            language: "en".into(),
+            model: crate::spoken::suggested("en")[0].into(),
             models_directory: crate::models::store::default_models_directory(),
             engine: PathBuf::new(),
             model_family: speech_core::gigaam::FAMILY.into(),
@@ -155,7 +194,11 @@ impl Default for Config {
             stop_delay_ms: 300,
             max_seconds: 300,
             quiet_percent: 0,
-            paste: PasteMethod::ShiftInsert,
+            paste: if cfg!(windows) {
+                PasteMethod::CtrlV
+            } else {
+                PasteMethod::ShiftInsert
+            },
             fillers: true,
             profanity: Profanity::Off,
             english_terms: true,
@@ -172,7 +215,7 @@ impl Default for Config {
             file_people: 0,
             words: Vec::new(),
             history: true,
-            auto_update: true,
+            auto_update: false,
             remote: Remote::default(),
         }
     }
@@ -274,6 +317,16 @@ pub fn persist(path: &Path, old: &Config, new: &Config) -> Result<(), String> {
         old.hotkey != new.hotkey,
         value(new.hotkey.as_str()),
     );
+    change(
+        "interface",
+        old.interface != new.interface,
+        value(serialized(&new.interface)),
+    );
+    change(
+        "language",
+        old.language != new.language,
+        value(new.language.as_str()),
+    );
     change("model", old.model != new.model, value(new.model.as_str()));
     change("mode", old.mode != new.mode, value(serialized(&new.mode)));
     change(
@@ -343,11 +396,6 @@ pub fn persist(path: &Path, old: &Config, new: &Config) -> Result<(), String> {
     );
     change("history", old.history != new.history, value(new.history));
     change(
-        "auto_update",
-        old.auto_update != new.auto_update,
-        value(new.auto_update),
-    );
-    change(
         "words",
         old.words != new.words,
         value(word_list(&new.words)),
@@ -396,16 +444,33 @@ fn remote_table(remote: &Remote) -> toml_edit::Item {
     toml_edit::Item::Table(table)
 }
 
+/// Files created with these options are for this user only. On Windows the profile's folders
+/// already are: other accounts have no access to them.
+pub fn for_owner(options: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
+    #[cfg(not(windows))]
+    std::os::unix::fs::OpenOptionsExt::mode(options, 0o600);
+    options
+}
+
+/// Whether nobody else can read the file; on Windows its folder sees to that.
+#[cfg(test)]
+pub fn is_private(path: &Path) -> bool {
+    #[cfg(not(windows))]
+    return {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777 == 0o600
+    };
+    #[cfg(windows)]
+    path.is_file()
+}
+
 /// A file with the key in it is for this user only, from its first byte.
 pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     match std::fs::remove_file(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
-    std::fs::File::options()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
+    for_owner(std::fs::File::options().write(true).create_new(true))
         .open(path)?
         .write_all(text.as_bytes())
 }
@@ -470,6 +535,7 @@ pub fn reset(path: &Path) -> std::io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(not(windows))]
     #[test]
     fn the_runtime_beside_the_program_comes_first() {
         let prefix = std::env::temp_dir().join(format!("kwispr-prefix-{}", std::process::id()));
@@ -496,7 +562,12 @@ mod tests {
         assert_eq!((c.threads, c.device), (4, DeviceKind::Cpu));
         assert_eq!((c.stop_delay_ms, c.max_seconds), (300, 300));
         assert_eq!((c.fillers, c.profanity), (true, Profanity::Off));
-        assert_eq!(c.paste, PasteMethod::ShiftInsert);
+        let paste = if cfg!(windows) {
+            PasteMethod::CtrlV
+        } else {
+            PasteMethod::ShiftInsert
+        };
+        assert_eq!(c.paste, paste);
         assert!(c.audio_device.is_empty());
     }
 
@@ -522,7 +593,6 @@ mod tests {
             "threads = 0",
             "threads = 9",
             "max_seconds = 0",
-            "hotkey = \"Ctrl+.\"",
             "hotkey = \"Nope\"",
             "typo = 1",
             "mode = \"press\"",
@@ -566,11 +636,8 @@ mod tests {
 
     #[test]
     fn a_file_with_the_key_is_private_and_printing_hides_it() {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let path = temporary("key");
         std::fs::write(&path, "api = true\n").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
         let old = Config::load(&path).unwrap();
         assert!(!old.api_lan && old.api_key.is_empty());
         let new = Config {
@@ -579,8 +646,7 @@ mod tests {
             ..old.clone()
         };
         persist(&path, &old, &new).unwrap();
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        assert!(is_private(&path));
         assert_eq!(Config::load(&path).unwrap(), new);
         assert!(!new.print().contains("kw-secret"), "{}", new.print());
         // It stays private when something else is saved.
@@ -589,8 +655,7 @@ mod tests {
             ..new.clone()
         };
         persist(&path, &new, &later).unwrap();
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        assert!(is_private(&path));
         std::fs::remove_file(path).unwrap();
     }
 
@@ -605,17 +670,24 @@ mod tests {
         std::fs::write(&path, "hotkey = \"F8\"\nfillers = false\n").unwrap();
         let old = Config::load(&path).unwrap();
         assert!(old.english_terms && old.words.is_empty() && !old.refine);
-        assert!(old.history && old.auto_update);
+        assert!(old.history);
         assert_eq!(old.compute, "");
         assert_eq!((old.api, old.api_port, old.mcp), (false, 19660, false));
+        // The switch of the updater, which is gone.
+        assert!(Config::parse("auto_update = true\n").is_ok());
         // Who had the URL on keeps it; agents are asked about separately.
         let had = Config::parse("api = true\napi_port = 80\n").unwrap();
         assert_eq!((had.api, had.api_port, had.mcp), (true, 80, false));
+        assert_eq!(
+            (old.interface, old.language.as_str()),
+            (Interface::English, "en")
+        );
         let new = Config {
+            interface: Interface::Russian,
+            language: "de".into(),
             english_terms: false,
             refine: true,
             history: false,
-            auto_update: false,
             api: true,
             api_port: 20000,
             mcp: true,
@@ -679,11 +751,12 @@ mod tests {
 
     #[test]
     fn a_save_that_fails_is_reported() {
+        let inside_a_file = std::env::current_exe().unwrap();
         let old = Config::default();
         let new = Config {
             fillers: false,
             ..old.clone()
         };
-        assert!(persist(Path::new("/proc/kwispr/live.toml"), &old, &new).is_err());
+        assert!(persist(&inside_a_file.join("live.toml"), &old, &new).is_err());
     }
 }

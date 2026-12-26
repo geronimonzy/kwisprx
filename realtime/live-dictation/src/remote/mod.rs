@@ -2,6 +2,7 @@
 //! reading of answers follow `kwispr.sh`, so that a setup that works there works here.
 //! Nothing here logs the key, the audio or the text.
 
+use crate::trf;
 pub mod flow;
 #[cfg(test)]
 mod flow_tests;
@@ -12,7 +13,7 @@ pub mod tests;
 use std::{
     io::Write as _,
     net::IpAddr,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::{Duration, Instant},
 };
@@ -25,11 +26,11 @@ pub const ID: &str = "api";
 const ATTEMPTS: u32 = 3;
 /// `--max-time` of `kwispr.sh`.
 const REQUEST: Duration = Duration::from_secs(120);
-/// Recordings under about a second give invented text; `kwispr.sh` does not send them.
+/// Recordings under about a second give invented text.
 pub const MIN_SAMPLES: usize = (32768 - 44) / 2;
 pub const DEFAULT_URL: &str = "https://api.openai.com/v1/audio/transcriptions";
-const CHAT_PROMPT: &str = "Transcribe this audio exactly as spoken. The speech may be Russian, \
-English, or mixed. Do not translate. Return only the transcript.";
+const CHAT_PROMPT: &str = "Transcribe this audio exactly as spoken. The speech may mix \
+languages. Do not translate. Return only the transcript.";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -131,24 +132,86 @@ pub enum Address {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Address(Address::Invalid) => write!(f, "неверный адрес API"),
+            Self::Address(Address::Invalid) => write!(
+                f,
+                "{}",
+                trf!("the API address is not valid", "неверный адрес API")
+            ),
             Self::Address(Address::Insecure) => write!(
                 f,
-                "нужен https: по http только этот компьютер и локальная сеть"
+                "{}",
+                trf!(
+                    "https is required: http works only for this computer and the local network",
+                    "нужен https: по http только этот компьютер и локальная сеть"
+                )
             ),
-            Self::Status(code @ (401 | 403)) => write!(f, "сервер не принял ключ (HTTP {code})"),
-            Self::Status(429) => write!(f, "слишком много запросов (HTTP 429)"),
+            Self::Status(code @ (401 | 403)) => write!(
+                f,
+                "{}",
+                trf!(
+                    "the server refused the key (HTTP {code})",
+                    "сервер не принял ключ (HTTP {code})"
+                )
+            ),
+            Self::Status(429) => write!(
+                f,
+                "{}",
+                trf!(
+                    "too many requests (HTTP 429)",
+                    "слишком много запросов (HTTP 429)"
+                )
+            ),
             Self::Status(code @ 300..=399) => write!(
                 f,
-                "сервер перенаправляет на другой адрес (HTTP {code}), укажите конечный"
+                "{}",
+                trf!(
+                    "the server redirects to another address (HTTP {code}); enter the final one",
+                    "сервер перенаправляет на другой адрес (HTTP {code}), укажите конечный"
+                )
             ),
-            Self::Status(code @ 500..=599) => write!(f, "ошибка сервера (HTTP {code})"),
-            Self::Status(code) => write!(f, "сервер ответил HTTP {code}"),
-            Self::TimedOut => write!(f, "сервер не ответил вовремя"),
-            Self::Network => write!(f, "нет связи с сервером"),
-            Self::Incomplete => write!(f, "ответ сервера неполный или непонятный"),
-            Self::Empty => write!(f, "сервер вернул пустой текст"),
-            Self::Cancelled => write!(f, "отменено"),
+            Self::Status(code @ 500..=599) => write!(
+                f,
+                "{}",
+                trf!("server error (HTTP {code})", "ошибка сервера (HTTP {code})")
+            ),
+            Self::Status(code) => write!(
+                f,
+                "{}",
+                trf!(
+                    "the server answered HTTP {code}",
+                    "сервер ответил HTTP {code}"
+                )
+            ),
+            Self::TimedOut => write!(
+                f,
+                "{}",
+                trf!(
+                    "the server did not answer in time",
+                    "сервер не ответил вовремя"
+                )
+            ),
+            Self::Network => write!(
+                f,
+                "{}",
+                trf!("no connection to the server", "нет связи с сервером")
+            ),
+            Self::Incomplete => write!(
+                f,
+                "{}",
+                trf!(
+                    "the server’s answer is incomplete or unclear",
+                    "ответ сервера неполный или непонятный"
+                )
+            ),
+            Self::Empty => write!(
+                f,
+                "{}",
+                trf!(
+                    "the server returned an empty text",
+                    "сервер вернул пустой текст"
+                )
+            ),
+            Self::Cancelled => write!(f, "{}", trf!("cancelled", "отменено")),
         }
     }
 }
@@ -224,7 +287,7 @@ pub fn wav(samples: &[f32]) -> Vec<u8> {
     out
 }
 
-/// A generated sound for «Проверить»: two soft tones, never the microphone.
+/// A generated sound for “Test”: two soft tones, never the microphone.
 pub fn probe() -> Vec<f32> {
     (0..24_000)
         .map(|i| {
@@ -511,7 +574,7 @@ impl Remote {
         Ok(trim_credit_tail(text).to_owned())
     }
 
-    /// «Проверить»: the generated sound, where an empty answer is a good one.
+    /// “Test”: the generated sound, where an empty answer is a good one.
     pub fn check(&self) -> Result<(), Error> {
         let deadline = Instant::now() + Duration::from_secs(30);
         match self.transcribe(&probe(), Some(deadline), &AtomicBool::new(false)) {
@@ -544,7 +607,7 @@ fn payload_timeout(status: u16, body: &[u8]) -> bool {
 
 /// Speech-quality mono MP3, if `ffmpeg` is there.
 fn mp3(wav: &[u8]) -> Option<Vec<u8>> {
-    let mut child = Command::new("ffmpeg")
+    let mut child = speech_core::command("ffmpeg")
         .args(["-hide_banner", "-loglevel", "error", "-i", "pipe:0"])
         .args([
             "-ac",

@@ -1,5 +1,6 @@
 //! `Ctrl+Shift+F19` to the integer Qt uses for a key with modifiers.
 
+use crate::lang::tr;
 use std::str::FromStr;
 
 const SHIFT: i32 = 0x0200_0000;
@@ -100,16 +101,21 @@ pub enum Refusal {
     Typing,
     /// The app itself presses it to paste.
     Paste,
-    KdeWhisper,
 }
 
 impl Refusal {
     pub fn message(self) -> &'static str {
         match self {
-            Self::Unsupported => "Эту клавишу назначить нельзя",
-            Self::Typing => "Добавьте Ctrl, Alt или Meta: без них клавиша нужна для набора",
-            Self::Paste => "Это сочетание вставляет текст",
-            Self::KdeWhisper => "Ctrl+. занято программой KDE Whisper",
+            Self::Unsupported => tr("This key cannot be used", "Эту клавишу назначить нельзя"),
+            Self::Typing if cfg!(windows) => tr(
+                "Add Ctrl, Alt or Win: the key alone is needed for typing",
+                "Добавьте Ctrl, Alt или Win: без них клавиша нужна для набора",
+            ),
+            Self::Typing => tr(
+                "Add Ctrl, Alt or Meta: the key alone is needed for typing",
+                "Добавьте Ctrl, Alt или Meta: без них клавиша нужна для набора",
+            ),
+            Self::Paste => tr("This shortcut pastes text", "Это сочетание вставляет текст"),
         }
     }
 }
@@ -182,7 +188,6 @@ pub fn spec_of(press: &Press) -> Result<String, Refusal> {
     spec.push_str(&name);
     match spec.parse::<Hotkey>() {
         Ok(_) => Ok(spec),
-        Err(_) if press.ctrl && name == "Period" => Err(Refusal::KdeWhisper),
         Err(_) => Err(Refusal::Unsupported),
     }
 }
@@ -207,9 +212,6 @@ impl FromStr for Hotkey {
                 return Err(bad());
             }
             code |= modifier;
-        }
-        if code == CTRL | '.' as i32 {
-            return Err("Ctrl+. belongs to KDE Whisper".into());
         }
         Ok(Self { code })
     }
@@ -282,7 +284,6 @@ mod tests {
             ("insert", "s", Refusal::Paste),
             ("v", "c", Refusal::Paste),
             ("v", "cs", Refusal::Paste),
-            (".", "c", Refusal::KdeWhisper),
             ("xf86audioplay", "", Refusal::Unsupported),
             ("xf86launch9", "", Refusal::Unsupported),
             ("escape", "c", Refusal::Unsupported),
@@ -304,13 +305,10 @@ mod tests {
             "Hyper+A",
             "Ctrl+Ctrl+A",
             "A+B",
-            "Ctrl+.",
-            "control+Period",
             "ф",
         ] {
             assert!(spec.parse::<Hotkey>().is_err(), "{spec}");
         }
-        // Only exactly Ctrl+. is reserved.
         assert!("Ctrl+Shift+.".parse::<Hotkey>().is_ok());
     }
 }

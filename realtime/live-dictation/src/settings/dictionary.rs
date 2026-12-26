@@ -2,6 +2,8 @@
 //! a phrase on.
 
 use super::*;
+use crate::lang::tr;
+use crate::trf;
 use crate::words::{self, OwnWord};
 use gpui::Focusable as _;
 
@@ -194,7 +196,10 @@ impl Settings {
         let result = if typed.trim().is_empty() {
             hint(
                 colors,
-                "Напишите фразу так, как она распознаётся, и увидите, что будет вставлено.",
+                tr(
+                    "Type a phrase the way it is recognized to see what would be pasted.",
+                    "Напишите фразу так, как она распознаётся, и увидите, что будет вставлено.",
+                ),
             )
         } else {
             let out = self.vocabulary.apply(&typed);
@@ -207,7 +212,7 @@ impl Settings {
         };
         block()
             .bg(colors.surface)
-            .child(label(colors, "ПРОВЕРИТЬ"))
+            .child(label(colors, tr("TRY IT", "ПРОВЕРИТЬ")))
             .child(self.probe.clone())
             .child(div().min_h(px(20.)).child(result))
     }
@@ -217,9 +222,9 @@ impl Settings {
             return div();
         };
         let title = if editor.index.is_some() {
-            "ИЗМЕНИТЬ СЛОВО"
+            tr("EDIT WORD", "ИЗМЕНИТЬ СЛОВО")
         } else {
-            "НОВОЕ СЛОВО"
+            tr("NEW WORD", "НОВОЕ СЛОВО")
         };
         let problem = editor.problem.as_ref().map(words::Problem::message);
         // Said before saving, so that a word that would do nothing is not a surprise.
@@ -233,19 +238,25 @@ impl Settings {
         let advice = if silent {
             hint(
                 colors,
-                "По такому написанию произношение не угадать: впишите, как слышится.",
+                tr(
+                    "The pronunciation cannot be guessed from this spelling: enter how it sounds.",
+                    "По такому написанию произношение не угадать: впишите, как слышится.",
+                ),
             )
             .text_color(colors.accent_text)
         } else {
             hint(
                 colors,
-                "Несколько вариантов через запятую. Можно не заполнять: \
+                tr(
+                    "Separate several variants with commas. You can leave this empty: for Latin letters the pronunciation is guessed.",
+                    "Несколько вариантов через запятую. Можно не заполнять: \
                  для латиницы произношение угадывается.",
+                ),
             )
         };
         let cancel = self.button(
             "word-cancel".into(),
-            "Отмена",
+            tr("Cancel", "Отмена"),
             Look::Quiet,
             colors,
             cx,
@@ -253,7 +264,7 @@ impl Settings {
         );
         let save = self.button(
             "word-save".into(),
-            "Сохранить",
+            tr("Save", "Сохранить"),
             Look::Primary,
             colors,
             cx,
@@ -262,9 +273,9 @@ impl Settings {
         block()
             .bg(colors.surface)
             .child(label(colors, title))
-            .child(div().child("Как писать"))
+            .child(div().child(tr("Written as", "Как писать")))
             .child(self.written.clone())
-            .child(div().pt(px(4.)).child("Как слышится"))
+            .child(div().pt(px(4.)).child(tr("Heard as", "Как слышится")))
             .child(self.heard.clone())
             .child(advice)
             .child(
@@ -294,21 +305,38 @@ impl Settings {
     ) -> gpui::Div {
         let removing = self.removing == Some(index);
         let (line, bad) = if removing {
-            ("Удалить это слово?".to_string(), true)
+            (
+                tr("Delete this word?", "Удалить это слово?").to_string(),
+                true,
+            )
         } else if !word.heard.is_empty() {
-            (format!("Слышится: {}", word.heard.join(", ")), false)
+            (
+                trf!("Heard as: {}", "Слышится: {}", word.heard.join(", ")),
+                false,
+            )
         } else if word.unguessable() {
             (
-                "Произношение не угадать: добавьте, как слышится".to_string(),
+                tr(
+                    "The pronunciation cannot be guessed: add how it sounds",
+                    "Произношение не угадать: добавьте, как слышится",
+                )
+                .to_string(),
                 true,
             )
         } else {
-            ("Произношение угадывается по написанию".to_string(), false)
+            (
+                tr(
+                    "The pronunciation is guessed from the spelling",
+                    "Произношение угадывается по написанию",
+                )
+                .to_string(),
+                false,
+            )
         };
         let (first, second) = if removing {
             let keep = self.button(
                 format!("word-keep-{index}"),
-                "Оставить",
+                tr("Keep", "Оставить"),
                 Look::Plain,
                 colors,
                 cx,
@@ -316,7 +344,7 @@ impl Settings {
             );
             let confirm = self.button(
                 format!("word-confirm-{index}"),
-                "Удалить",
+                tr("Delete", "Удалить"),
                 Look::Primary,
                 colors,
                 cx,
@@ -339,7 +367,7 @@ impl Settings {
         } else {
             let edit = self.button(
                 format!("word-edit-{index}"),
-                "Изменить",
+                tr("Edit", "Изменить"),
                 Look::Plain,
                 colors,
                 cx,
@@ -347,7 +375,7 @@ impl Settings {
             );
             let remove = self.button(
                 format!("word-remove-{index}"),
-                "Удалить",
+                tr("Delete", "Удалить"),
                 Look::Quiet,
                 colors,
                 cx,
@@ -393,14 +421,14 @@ impl Settings {
         let add = (!empty).then(|| {
             self.button(
                 "word-add".into(),
-                "Добавить слово",
+                tr("Add a word", "Добавить слово"),
                 Look::Plain,
                 colors,
                 cx,
                 |this, window, cx| this.edit_word(None, window, cx),
             )
         });
-        let header = page_header(back, "Свои слова").children(add);
+        let header = page_header(back, tr("My words", "Свои слова")).children(add);
 
         // In the order Tab goes through them.
         let mut blocks: Vec<AnyElement> = vec![self.check_block(colors, cx).into_any_element()];
@@ -419,7 +447,7 @@ impl Settings {
         if empty {
             let first = self.button(
                 "word-add".into(),
-                "Добавить слово",
+                tr("Add a word", "Добавить слово"),
                 Look::Primary,
                 colors,
                 cx,
@@ -438,11 +466,11 @@ impl Settings {
                         div()
                             .text_size(px(16.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Своих слов пока нет"),
+                            .child(tr("No words of your own yet", "Своих слов пока нет")),
                     )
                     .child(div().max_w(px(490.)).text_color(colors.muted).child(
-                        "Добавьте имя или термин, который пишется \
-                         не так, как вам нужно.",
+                        tr("Add a name or a term that comes out spelled differently from how you want it.", "Добавьте имя или термин, который пишется \
+                         не так, как вам нужно."),
                     ))
                     .child(div().pt(px(8.)).child(first))
                     .into_any_element(),
@@ -454,7 +482,10 @@ impl Settings {
                     .py(px(10.))
                     .child(hint(
                         colors,
-                        "Свои слова действуют, даже когда английские термины выключены.",
+                        tr(
+                            "Your words apply even when tech terms are off.",
+                            "Свои слова действуют, даже когда английские термины выключены.",
+                        ),
                     ))
                     .into_any_element(),
             );

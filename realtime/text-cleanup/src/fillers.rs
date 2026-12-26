@@ -399,7 +399,9 @@ pub(crate) fn removals(tokens: &[Token]) -> Vec<bool> {
     let mut i = 0;
     while i < tokens.len() {
         if tokens[i].word.is_empty() {
-            i += 1;
+            let english = crate::english::fillers(tokens, i);
+            marks[i..i + english].fill(true);
+            i += english.max(1);
             continue;
         }
         let n = phrase(tokens, i);

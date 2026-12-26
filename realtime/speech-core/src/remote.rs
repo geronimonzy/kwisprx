@@ -54,7 +54,7 @@ impl Engine {
         let dir = executable.parent().unwrap_or(Path::new("."));
         let installed = dir.join("../lib/engine");
         Self {
-            program: dir.join("kwispr-engine"),
+            program: dir.join(format!("kwispr-engine{}", std::env::consts::EXE_SUFFIX)),
             libraries: Some(if installed.is_dir() {
                 installed
             } else {
@@ -66,14 +66,19 @@ impl Engine {
 
 impl Engine {
     fn command(&self) -> Command {
-        let mut command = Command::new(&self.program);
+        let mut command = crate::command(&self.program);
         if let Some(libraries) = &self.libraries {
+            let (variable, separator) = if cfg!(windows) {
+                ("PATH", ";")
+            } else {
+                ("LD_LIBRARY_PATH", ":")
+            };
             let mut path = libraries.as_os_str().to_owned();
-            if let Some(old) = std::env::var_os("LD_LIBRARY_PATH") {
-                path.push(":");
+            if let Some(old) = std::env::var_os(variable) {
+                path.push(separator);
                 path.push(old);
             }
-            command.env("LD_LIBRARY_PATH", path);
+            command.env(variable, path);
         }
         command
     }
@@ -334,6 +339,8 @@ impl RemoteDiarizer {
 mod tests {
     use super::*;
 
+    // The stand-ins for the engine are programs of a Unix system.
+    #[cfg(not(windows))]
     #[test]
     fn a_refused_model_and_a_dead_engine_are_errors() {
         let request = wire::Load {
@@ -364,7 +371,8 @@ mod tests {
     #[test]
     fn a_missing_engine_is_reported_and_not_started() {
         let engine = Engine::beside(Path::new("/nonexistent/bin/kwispr-live"));
-        assert_eq!(engine.program, Path::new("/nonexistent/bin/kwispr-engine"));
+        let name = format!("kwispr-engine{}", std::env::consts::EXE_SUFFIX);
+        assert_eq!(engine.program, Path::new("/nonexistent/bin").join(name));
         let request = wire::Load {
             model: "m".into(),
             language: String::new(),

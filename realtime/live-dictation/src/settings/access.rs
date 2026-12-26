@@ -3,6 +3,8 @@
 use super::code::{address, claude_command, client_config, codex_command, program, secret};
 use super::controls::Segment;
 use super::*;
+use crate::lang::tr;
+use crate::trf;
 
 use crate::{
     clients::{self, Client, Status},
@@ -12,13 +14,18 @@ use gpui::Focusable as _;
 
 /// The port a user may type.
 fn parse_port(text: &str) -> Result<u16, &'static str> {
-    const RANGE: &str = "Введите число от 1024 до 65535.";
+    fn range() -> &'static str {
+        tr(
+            "Enter a number from 1024 to 65535.",
+            "Введите число от 1024 до 65535.",
+        )
+    }
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(RANGE);
+        return Err(range());
     }
     match text.parse::<u16>() {
         Ok(port) if port >= 1024 => Ok(port),
-        _ => Err(RANGE),
+        _ => Err(range()),
     }
 }
 
@@ -64,12 +71,26 @@ fn client_button(kind: &str, client: Client) -> String {
 /// What stands in the place of our entry.
 fn other(command: Option<&str>, arguments: Option<&str>) -> String {
     match (command, arguments) {
-        (_, Some("")) => "Ошибка в настройке kwispr: в конце команды нет «mcp»".into(),
+        (_, Some("")) => tr(
+            "The kwispr entry is wrong: the command does not end in “mcp”",
+            "Ошибка в настройке kwispr: в конце команды нет «mcp»",
+        )
+        .into(),
         (_, Some(wrong)) => {
-            format!("Ошибка в настройке kwispr: «{wrong}» вместо «mcp» в конце команды")
+            trf!(
+                "The kwispr entry is wrong: the command ends in “{wrong}” instead of “mcp”",
+                "Ошибка в настройке kwispr: «{wrong}» вместо «mcp» в конце команды"
+            )
         }
-        (Some(command), None) => format!("kwispr уже настроен на другое: {command}"),
-        (None, None) => "kwispr уже настроен на другое".into(),
+        (Some(command), None) => trf!(
+            "kwispr is already set to something else: {command}",
+            "kwispr уже настроен на другое: {command}"
+        ),
+        (None, None) => tr(
+            "kwispr is already set to something else",
+            "kwispr уже настроен на другое",
+        )
+        .into(),
     }
 }
 
@@ -262,18 +283,25 @@ impl Settings {
         let on = self.state.config.api;
         let port = self.state.config.api_port;
         let status = match &self.state.api_error {
-            _ if !on => ("Выключен".to_string(), false),
+            _ if !on => (tr("Off", "Выключен").to_string(), false),
             Some(error) => (error.clone(), true),
             None if self.state.config.api_lan => (
-                "Работает на этом компьютере и в локальной сети".to_string(),
+                tr(
+                    "On for this computer and the local network",
+                    "Работает на этом компьютере и в локальной сети",
+                )
+                .to_string(),
                 false,
             ),
-            None => ("Работает на этом компьютере".to_string(), false),
+            None => (
+                tr("On for this computer", "Работает на этом компьютере").to_string(),
+                false,
+            ),
         };
         let instead = self.state.port_instead.filter(|_| on);
         let section = self.section(
             "access-url",
-            "Локальный URL",
+            tr("Local URL", "Локальный URL"),
             status,
             on,
             colors,
@@ -282,14 +310,14 @@ impl Settings {
         );
         let address = self.code_block(
             "url-copy",
-            "Скопировать адрес",
+            tr("Copy the address", "Скопировать адрес"),
             address(http::url(port)),
             colors,
             cx,
         );
         let apply = self.button(
             "port-apply".into(),
-            "Применить",
+            tr("Apply", "Применить"),
             Look::Plain,
             colors,
             cx,
@@ -305,26 +333,33 @@ impl Settings {
         let (problem, free) = match (self.port_problem, refused) {
             (Some(problem), _) => (Some(problem.to_string()), None),
             (None, Some(refused)) => (
-                Some(format!("{} Прежний адрес остаётся.", refused.why)),
+                Some(trf!(
+                    "{} The previous address stays.",
+                    "{} Прежний адрес остаётся.",
+                    refused.why
+                )),
                 refused.free,
             ),
             (None, None) => (None, instead),
         };
         let answers = match &self.state.answers {
-            _ if self.state.config.remote.enabled => "Отвечает API.".into(),
-            Some(model) => format!("Отвечает модель {model}."),
-            None => "Модель не установлена.".into(),
+            _ if self.state.config.remote.enabled => tr("The API answers.", "Отвечает API.").into(),
+            Some(model) => trf!("{model} answers.", "Отвечает модель {model}."),
+            None => tr("No model is installed.", "Модель не установлена.").into(),
         };
         let about = free.is_none().then(|| {
             div().flex_1().min_w_0().child(note(
                 colors.muted,
-                format!("{answers} Сменив порт, укажите новый адрес в своих программах."),
+                trf!(
+                    "{answers} If you change the port, update the address in your programs.",
+                    "{answers} Сменив порт, укажите новый адрес в своих программах."
+                ),
             ))
         });
         let free = free.map(|free| {
             self.button(
                 "port-free".into(),
-                format!("Взять {free}"),
+                trf!("Use {free}", "Взять {free}"),
                 Look::Plain,
                 colors,
                 cx,
@@ -339,15 +374,19 @@ impl Settings {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(div().w(px(44.)).child("Порт"))
+            .child(div().w(px(44.)).child(tr("Port", "Порт")))
             .child(div().w(px(96.)).child(self.port.clone()))
             .child(apply)
             .children(free)
             .children(about);
         let lan = self.state.config.api_lan;
         let reach = [
-            (false, "Только этот компьютер", 184.),
-            (true, "Локальная сеть", 136.),
+            (
+                false,
+                tr("This computer only", "Только этот компьютер"),
+                184.,
+            ),
+            (true, tr("Local network", "Локальная сеть"), 136.),
         ]
         .into_iter()
         .map(|(value, label, width)| Segment {
@@ -374,7 +413,10 @@ impl Settings {
                 .map_or_else(|_| remote.url.clone(), |target| target.host);
             note(
                 colors.accent_text,
-                format!("Выбрано распознавание через API: записи отправляются на {host}."),
+                trf!(
+                    "Recognition through an API is on: recordings are sent to {host}.",
+                    "Выбрано распознавание через API: записи отправляются на {host}."
+                ),
             )
         })
     }
@@ -387,7 +429,7 @@ impl Settings {
         let port = self.state.config.api_port;
         let renew = self.button(
             "lan-new-key".into(),
-            "Новый ключ",
+            tr("New key", "Новый ключ"),
             Look::Quiet,
             colors,
             cx,
@@ -416,7 +458,7 @@ impl Settings {
                             .text_size(px(16.))
                             .line_height(px(22.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("С другого устройства"),
+                            .child(tr("From another device", "С другого устройства")),
                     )
                     // Taller than the title, so it reaches into the card's padding.
                     .child(renew.my(px(-7.))),
@@ -425,31 +467,39 @@ impl Settings {
         if addresses.is_empty() {
             card = card.child(note(
                 colors.accent_text,
-                "Сеть не найдена: подключите компьютер к домашней сети.",
+                tr(
+                    "No network was found: connect the computer to your home network.",
+                    "Сеть не найдена: подключите компьютер к домашней сети.",
+                ),
             ));
         }
         for (index, ip) in addresses.into_iter().enumerate() {
             card = card.child(self.code_block(
                 format!("lan-address-{index}"),
-                "Скопировать адрес",
+                tr("Copy the address", "Скопировать адрес"),
                 address(format!("http://{ip}:{port}/v1")),
                 colors,
                 cx,
             ));
         }
         let key = self.state.config.api_key.clone();
-        let key = self.code_block("lan-copy-key", "Скопировать ключ", secret(key), colors, cx);
+        let key = self.code_block(
+            "lan-copy-key",
+            tr("Copy the key", "Скопировать ключ"),
+            secret(key),
+            colors,
+            cx,
+        );
         Some(
             card.child(key)
                 .child(note(
                     colors.text,
-                    "Ключ впишите как API key. Любой в этой сети, у кого он есть, может присылать \
-                     записи. Соединение не шифруется.",
+                    tr("Enter the key as the API key. Anyone on this network who has it can send recordings. The connection is not encrypted.", "Ключ впишите как API key. Любой в этой сети, у кого он есть, может присылать \
+                     записи. Соединение не шифруется."),
                 ))
                 .child(note(
                     colors.muted,
-                    format!(
-                        "Если не подключается, проверьте, не закрыт ли порт {port} брандмауэром."
+                    trf!("If it does not connect, check that the firewall is not blocking port {port}.", "Если не подключается, проверьте, не закрыт ли порт {port} брандмауэром."
                     ),
                 )),
         )
@@ -458,13 +508,20 @@ impl Settings {
     fn mcp_section(&mut self, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
         let on = self.state.config.mcp;
         let status = match &self.state.mcp_error {
-            _ if !on => ("Выключен".to_string(), false),
+            _ if !on => (tr("Off", "Выключен").to_string(), false),
             Some(error) => (error.clone(), true),
-            None => ("Включён: нейронки могут обращаться".to_string(), false),
+            None => (
+                tr(
+                    "On: AI agents can use it",
+                    "Включён: нейронки могут обращаться",
+                )
+                .to_string(),
+                false,
+            ),
         };
         let section = self.section(
             "access-mcp",
-            "MCP для нейронок",
+            tr("MCP for AI agents", "MCP для нейронок"),
             status,
             on,
             colors,
@@ -477,7 +534,7 @@ impl Settings {
         let content = self.tab_content(tab, colors, cx).opacity(0.2 + 0.8 * shown);
         section
             .child(div().child(
-                "Нейронка получает текст из аудио и видео на этом компьютере. Микрофон ей недоступен.",
+                tr("An agent gets the text of audio and video on this computer. It cannot use the microphone.", "Нейронка получает текст из аудио и видео на этом компьютере. Микрофон ей недоступен."),
             ))
             .children(self.sent_away(colors))
             .child(tabs)
@@ -514,7 +571,7 @@ impl Settings {
                 connected(Client::ClaudeCode),
             ),
             (Client::Codex.name(), 100., connected(Client::Codex)),
-            ("Другая программа", 156., false),
+            (tr("Another program", "Другая программа"), 156., false),
         ];
         let bar = self.segmented("mcp-tab", tab, segments, colors, cx, |this, index, _| {
             if this.tab() != index {
@@ -541,7 +598,7 @@ impl Settings {
         let Some(&client) = Client::ALL.get(tab) else {
             let block = self.code_block(
                 "mcp-copy-json",
-                "Скопировать настройку",
+                tr("Copy the settings", "Скопировать настройку"),
                 client_config(&program),
                 colors,
                 cx,
@@ -549,7 +606,10 @@ impl Settings {
             return column
                 .child(note(
                     colors.muted,
-                    "Добавьте в настройки MCP своей программы",
+                    tr(
+                        "Add this to the MCP settings of your program",
+                        "Добавьте в настройки MCP своей программы",
+                    ),
                 ))
                 .child(block);
         };
@@ -559,7 +619,7 @@ impl Settings {
         };
         let block = self.code_block(
             format!("mcp-copy-{tab}"),
-            "Скопировать команду",
+            tr("Copy the command", "Скопировать команду"),
             code,
             colors,
             cx,
@@ -573,13 +633,17 @@ impl Settings {
                     .flex()
                     .items_center()
                     .text_color(colors.muted)
-                    .child("Проверяю…"),
+                    .child(tr("Checking…", "Проверяю…")),
             ),
             Some(entry) if entry.status == Ok(Status::Missing) => {
                 return column
                     .child(note(
                         colors.muted,
-                        format!("{} здесь не найден. Вставьте в терминале", client.name()),
+                        trf!(
+                            "{} was not found here. Run this in a terminal",
+                            "{} здесь не найден. Вставьте в терминале",
+                            client.name()
+                        ),
                     ))
                     .child(block);
             }
@@ -591,7 +655,13 @@ impl Settings {
             }
         };
         column
-            .child(note(colors.muted, "или вставьте в терминале").pt(px(4.)))
+            .child(
+                note(
+                    colors.muted,
+                    tr("or run this in a terminal", "или вставьте в терминале"),
+                )
+                .pt(px(4.)),
+            )
             .child(block)
     }
 
@@ -599,7 +669,7 @@ impl Settings {
     fn mcp_off(&mut self, connected: bool, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
         let on = self.button(
             "client-mcp-on".into(),
-            "Включить MCP",
+            tr("Turn MCP on", "Включить MCP"),
             Look::Plain,
             colors,
             cx,
@@ -616,7 +686,10 @@ impl Settings {
             .gap(px(8.))
             .child(div().flex_1().min_w_0().child(note(
                 color,
-                "MCP выключен: подключённая нейронка не получит ответа.",
+                tr(
+                    "MCP is off: a connected agent will get no answer.",
+                    "MCP выключен: подключённая нейронка не получит ответа.",
+                ),
             )))
             .child(on)
     }
@@ -635,13 +708,13 @@ impl Settings {
             .map(|(_, error)| *error);
         let confirming = self.clients.confirm == Some(client) && busy.is_none();
         let (state, bad) = match (&entry.status, busy) {
-            (_, Some(true)) => ("Подключаю…".to_string(), false),
-            (_, Some(false)) => ("Отключаю…".to_string(), false),
-            (Ok(Status::Connected), _) => ("Подключён".to_string(), false),
+            (_, Some(true)) => (tr("Connecting…", "Подключаю…").to_string(), false),
+            (_, Some(false)) => (tr("Disconnecting…", "Отключаю…").to_string(), false),
+            (Ok(Status::Connected), _) => (tr("Connected", "Подключён").to_string(), false),
             (Ok(Status::Other { command, arguments }), _) => {
                 (other(command.as_deref(), arguments.as_deref()), true)
             }
-            (Ok(_), _) => ("Не подключён".to_string(), false),
+            (Ok(_), _) => (tr("Not connected", "Не подключён").to_string(), false),
             (Err(error), _) => (error.to_string(), true),
         };
         let dot = if bad {
@@ -676,7 +749,7 @@ impl Settings {
                         .then(|| {
                             note(
                                 colors.muted,
-                                "Уже открытые сессии увидят сервер после перезапуска.",
+                                tr("Sessions that are already open will see the server after a restart.", "Уже открытые сессии увидят сервер после перезапуска."),
                             )
                         }),
                     )
@@ -689,17 +762,17 @@ impl Settings {
             );
         if !confirming {
             let label = match (&entry.status, busy) {
-                (_, Some(_)) => "Подождите…",
-                (Ok(Status::Connected), _) => "Отключить",
-                (Ok(Status::Other { .. }), _) => "Заменить",
-                (Ok(_), _) => "Подключить",
-                (Err(_), _) => "Повторить",
+                (_, Some(_)) => tr("Please wait…", "Подождите…"),
+                (Ok(Status::Connected), _) => tr("Disconnect", "Отключить"),
+                (Ok(Status::Other { .. }), _) => tr("Replace", "Заменить"),
+                (Ok(_), _) => tr("Connect", "Подключить"),
+                (Err(_), _) => tr("Try again", "Повторить"),
             };
             let status = entry.status.clone();
             let button = self.button(
                 client_button("act", client),
                 label,
-                if label == "Подключить" {
+                if label == tr("Connect", "Подключить") {
                     Look::Primary
                 } else {
                     Look::Plain
@@ -723,7 +796,7 @@ impl Settings {
         }
         let keep = self.button(
             client_button("keep", client),
-            "Оставить",
+            tr("Keep", "Оставить"),
             Look::Plain,
             colors,
             cx,
@@ -731,7 +804,7 @@ impl Settings {
         );
         let replace = self.button(
             client_button("replace", client),
-            "Да, заменить",
+            tr("Yes, replace", "Да, заменить"),
             Look::Primary,
             colors,
             cx,
@@ -743,7 +816,8 @@ impl Settings {
         row = row.child(keep).child(replace);
         div().flex().flex_col().gap(px(6.)).child(row).child(note(
             colors.text,
-            format!(
+            trf!(
+                "Replace the kwispr entry in {}? The previous one will be lost.",
                 "Заменить настройку kwispr в {}? Прежняя пропадёт.",
                 client.name()
             ),
@@ -752,7 +826,7 @@ impl Settings {
 
     pub(super) fn access_page(&mut self, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
         let back = self.back_button(colors, cx);
-        let header = page_header(back, "Доступ для программ");
+        let header = page_header(back, tr("Access for programs", "Доступ для программ"));
         // In the order Tab goes through them.
         let url = self.url_section(colors, cx);
         let network = self.network_section(colors, cx);

@@ -13,7 +13,10 @@ use gpui::{
 };
 
 use super::is_dark;
-use crate::theme::{self, faded};
+use crate::{
+    lang::tr,
+    theme::{self, faded},
+};
 
 const DOT: char = '•';
 /// Longer than any phrase worth checking, short enough to lay out at once.
@@ -22,7 +25,8 @@ const LIMIT: usize = 500;
 pub(super) struct Field {
     focus: FocusHandle,
     content: String,
-    placeholder: SharedString,
+    /// In English and in Russian.
+    placeholder: [&'static str; 2],
     selected: Range<usize>,
     /// The caret is at the start of the selection.
     reversed: bool,
@@ -41,11 +45,15 @@ pub(super) struct Field {
 }
 
 impl Field {
-    pub(super) fn new(placeholder: &'static str, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        english: &'static str,
+        russian: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             focus: cx.focus_handle().tab_stop(true),
             content: String::new(),
-            placeholder: placeholder.into(),
+            placeholder: [english, russian],
             selected: 0..0,
             reversed: false,
             marked: None,
@@ -479,8 +487,12 @@ impl Element for Line {
         let colors = theme::palette(is_dark(window.appearance()));
         let field = self.0.read(cx);
         let style = window.text_style();
+        let [english, russian] = field.placeholder;
         let (text, color): (SharedString, _) = if field.content.is_empty() {
-            (field.placeholder.clone(), faded(colors.muted, 0.75).into())
+            (
+                tr(english, russian).into(),
+                faded(colors.muted, 0.75).into(),
+            )
         } else if field.hidden {
             let dots: String = field.content.chars().map(|_| DOT).collect();
             (dots.into(), style.color)

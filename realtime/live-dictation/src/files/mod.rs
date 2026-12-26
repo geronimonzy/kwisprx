@@ -2,9 +2,12 @@
 //! hands the recognition service one stretch at a time, so a dictation waits for no more
 //! than that. It outlives the window.
 
+use crate::lang::tr;
+use crate::trf;
 pub mod media;
 pub mod speakers;
-#[cfg(test)]
+// Their stand-ins for other programs are shell scripts.
+#[cfg(all(test, not(windows)))]
 mod tests;
 pub mod text;
 pub mod voices;
@@ -415,7 +418,10 @@ impl Queue {
             Ok(()) => item.remembered.push(speaker),
             Err(error) => {
                 log::warn!("voice not kept: {error}");
-                item.warning = Some(format!("Голос не запомнен ({error})"));
+                item.warning = Some(trf!(
+                    "The voice was not remembered ({error})",
+                    "Голос не запомнен ({error})"
+                ));
             }
         });
     }
@@ -492,7 +498,13 @@ fn reopen(shared: &Shared, id: u64, path: &std::path::Path) {
     let saved = text::load(path, &Vocabulary::new(&shared.service.config()));
     shared.edit(id, Some(0), |item| {
         let Some(saved) = saved else {
-            item.state = State::Failed("Это не сохранённая расшифровка.".into());
+            item.state = State::Failed(
+                tr(
+                    "This is not a saved transcript.",
+                    "Это не сохранённая расшифровка.",
+                )
+                .into(),
+            );
             return;
         };
         let end = saved.phrases.iter().map(|p| p.end_ms).max().unwrap_or(0);
@@ -651,12 +663,26 @@ fn work(shared: &Shared) {
 fn recognition_message(error: &service::Error) -> String {
     use service::Error;
     match error {
-        Error::NoModel => "Нет установленной модели: скачайте её в разделе «Модели».".into(),
-        Error::UnknownModel(_) | Error::NotInstalled(_) => {
-            "Выбранная модель не установлена: скачайте её в разделе «Модели».".into()
-        }
-        Error::Load(_) => "Модель не загрузилась: не хватает памяти или движка.".into(),
-        _ => "Не удалось распознать часть записи.".into(),
+        Error::NoModel => tr(
+            "No model is installed: download one under “Models”.",
+            "Нет установленной модели: скачайте её в разделе «Модели».",
+        )
+        .into(),
+        Error::UnknownModel(_) | Error::NotInstalled(_) => tr(
+            "The chosen model is not installed: download it under “Models”.",
+            "Выбранная модель не установлена: скачайте её в разделе «Модели».",
+        )
+        .into(),
+        Error::Load(_) => tr(
+            "The model could not be loaded: not enough memory, or the engine is missing.",
+            "Модель не загрузилась: не хватает памяти или движка.",
+        )
+        .into(),
+        _ => tr(
+            "Part of the recording could not be transcribed.",
+            "Не удалось распознать часть записи.",
+        )
+        .into(),
     }
 }
 
@@ -679,7 +705,12 @@ fn transcribe(shared: &Shared, id: u64, run: u64) -> Result<bool, String> {
         .map_err(|e| recognition_message(&e))?;
     let message = |e: media::Error| e.message().to_owned();
     let config = shared.service.config();
-    let unsplit = |why: String| format!("Говорящие не разделены: {why}. Текст сохранён.");
+    let unsplit = |why: String| {
+        trf!(
+            "Speakers were not separated: {why}. The text is saved.",
+            "Говорящие не разделены: {why}. Текст сохранён."
+        )
+    };
     let mut why = None;
     let mut diarizer = None;
     if config.file_speakers {
@@ -817,7 +848,8 @@ fn transcribe(shared: &Shared, id: u64, run: u64) -> Result<bool, String> {
             .duration_ms
             .is_some_and(|whole| done_ms + 5_000.max(whole / 20) < whole);
         if short {
-            item.warning = Some(format!(
+            item.warning = Some(trf!(
+                "The file is incomplete or damaged: {} of {} was read.",
                 "Файл неполный или повреждён: прочитано {} из {}.",
                 text::clock(done_ms),
                 text::clock(item.duration_ms.unwrap_or_default())
@@ -826,7 +858,13 @@ fn transcribe(shared: &Shared, id: u64, run: u64) -> Result<bool, String> {
         item.duration_ms = Some(done_ms);
         item.done_ms = done_ms;
         if item.phrases.is_empty() {
-            item.warning = Some("Речь в записи не найдена.".into());
+            item.warning = Some(
+                tr(
+                    "No speech was found in the recording.",
+                    "Речь в записи не найдена.",
+                )
+                .into(),
+            );
         }
     });
     Ok(true)

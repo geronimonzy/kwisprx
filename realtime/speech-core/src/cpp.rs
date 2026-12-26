@@ -210,13 +210,19 @@ impl CppSession {
         if request.live && !capabilities.supports_streaming {
             return Err(LoadError::Failed("the model cannot stream".into()));
         }
-        // Models spell the language differently; a model without the asked one decides itself.
+        // Models spell the language differently, some with a country: the exact one, the
+        // plain one, the first of a country. A model without the asked one decides itself.
         let asked = request.language.as_str();
         let short = asked.split('-').next().unwrap_or(asked);
-        let language = [asked, short]
-            .into_iter()
-            .find(|code| capabilities.languages.iter().any(|l| l == code))
-            .map(str::to_owned);
+        let known = &capabilities.languages;
+        let plain = |code: &&String| code.split('-').next() == Some(short);
+        let language = (!short.is_empty())
+            .then(|| {
+                let exact = |asked: &str| known.iter().find(|code| *code == asked);
+                exact(asked).or(exact(short)).or(known.iter().find(plain))
+            })
+            .flatten()
+            .cloned();
         let run = RunOptions {
             language,
             ..Default::default()

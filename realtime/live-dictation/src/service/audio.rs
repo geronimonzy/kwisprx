@@ -5,8 +5,7 @@ use std::{
     ffi::OsStr,
     fs::File,
     io::{Read as _, Seek as _, Write as _},
-    os::fd::FromRawFd as _,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -152,8 +151,39 @@ fn resample(input: Vec<f32>, rate: u32) -> Vec<f32> {
         .collect()
 }
 
-/// A file that exists only in memory and goes with its last handle.
+/// A file that goes with its last handle. It is marked as temporary, so Windows keeps it in
+/// memory if there is room.
+#[cfg(windows)]
 fn in_memory(bytes: &[u8]) -> std::io::Result<File> {
+    use std::{
+        os::windows::fs::OpenOptionsExt as _,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+    const TEMPORARY: u32 = 0x100;
+    const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let name = format!(
+        "kwispr-upload-{}-{}",
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::Relaxed)
+    );
+    let mut file = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .attributes(TEMPORARY)
+        .custom_flags(DELETE_ON_CLOSE)
+        .share_mode(0)
+        .open(std::env::temp_dir().join(name))?;
+    file.write_all(bytes)?;
+    file.rewind()?;
+    Ok(file)
+}
+
+/// A file that exists only in memory and goes with its last handle.
+#[cfg(not(windows))]
+fn in_memory(bytes: &[u8]) -> std::io::Result<File> {
+    use std::os::fd::FromRawFd as _;
     // SAFETY: the name is a C string; a returned descriptor is ours.
     let fd = unsafe { libc::memfd_create(c"kwispr-upload".as_ptr(), libc::MFD_CLOEXEC) };
     if fd < 0 {
@@ -168,7 +198,7 @@ fn in_memory(bytes: &[u8]) -> std::io::Result<File> {
 
 fn convert(bytes: &[u8], ffmpeg: &OsStr) -> Result<Vec<f32>, Error> {
     let input = in_memory(bytes).map_err(|_| Error::Unreadable)?;
-    let mut child = Command::new(ffmpeg)
+    let mut child = speech_core::command(ffmpeg)
         // Only the upload itself: a playlist inside it cannot name files or addresses.
         .args(["-v", "quiet", "-protocol_whitelist", "fd", "-i", "fd:"])
         .args(["-vn", "-ac", "1", "-ar", &RATE.to_string()])

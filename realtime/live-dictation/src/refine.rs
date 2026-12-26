@@ -2,6 +2,7 @@
 //! recording, and its text replaces the live one unless something is wrong with it. It has
 //! its own thread and engine process, so a slow or broken one never delays a dictation.
 
+use crate::lang::tr;
 use std::{
     sync::{
         Arc,
@@ -118,6 +119,8 @@ pub enum Output {
     },
 }
 
+// Paths are larger on Windows; only a few of these ever exist.
+#[cfg_attr(windows, allow(clippy::large_enum_variant))]
 enum Command {
     Use(Option<Spec>),
     Refine(u64, Vec<f32>),
@@ -151,9 +154,18 @@ pub fn loader(engine: Engine) -> Loader {
 
 fn message(error: &LoadError) -> &'static str {
     match error {
-        LoadError::NoEngine(_) => "Движок распознавания не установлен",
-        LoadError::NoMemory(_) => "Для уточнения не хватает памяти",
-        LoadError::Failed(_) => "Уточняющая модель не загрузилась",
+        LoadError::NoEngine(_) => tr(
+            "The speech engine is not installed",
+            "Движок распознавания не установлен",
+        ),
+        LoadError::NoMemory(_) => tr(
+            "Not enough memory for refining",
+            "Для уточнения не хватает памяти",
+        ),
+        LoadError::Failed(_) => tr(
+            "The refining model could not be loaded",
+            "Уточняющая модель не загрузилась",
+        ),
     }
 }
 
@@ -413,7 +425,7 @@ mod tests {
         refiner.keep(Some(spec("full")));
         expect(
             &said,
-            &["Loading", "Failed(\"Для уточнения не хватает памяти\")"],
+            &["Loading", "Failed(\"Not enough memory for refining\")"],
         );
         refiner.keep(Some(spec("full")));
         expect(&said, &["Loading", "Ready(None)"]);

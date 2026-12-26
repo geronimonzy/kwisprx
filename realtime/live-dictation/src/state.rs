@@ -1,5 +1,6 @@
 //! The dictation state machine: inputs in, effects out. No I/O, no GPUI, no clocks.
 
+use crate::lang::tr;
 use std::time::Duration;
 
 use crate::config::Mode;
@@ -263,12 +264,12 @@ impl Machine {
                     self.phase = Phase::Finalizing;
                     vec![Effect::Finalize(id)]
                 } else {
-                    self.fail("Нет микрофона")
+                    self.fail(tr("No microphone", "Нет микрофона"))
                 }
             }
             Input::Failed { id, failure } if id == self.id && working => self.fail(match failure {
-                Failure::Model => "Модель не готова",
-                Failure::Recognition => "Ошибка распознавания",
+                Failure::Model => tr("The model is not ready", "Модель не готова"),
+                Failure::Recognition => tr("Transcription failed", "Ошибка распознавания"),
             }),
             Input::Transcribed { id, text } if id == self.id && self.phase == Phase::Finalizing => {
                 if text.trim().is_empty() {
@@ -561,7 +562,7 @@ mod tests {
                 id: 1,
                 heard_audio: false
             }),
-            [Effect::Discard(1), Effect::Error("Нет микрофона".into())]
+            [Effect::Discard(1), Effect::Error("No microphone".into())]
         );
         down(&mut m, 1000);
         m.handle(Input::Heard(2));
@@ -577,7 +578,10 @@ mod tests {
                 id: 2,
                 failure: Failure::Model
             }),
-            [Effect::Discard(2), Effect::Error("Модель не готова".into())]
+            [
+                Effect::Discard(2),
+                Effect::Error("The model is not ready".into())
+            ]
         );
         down(&mut m, 2000);
         up(&mut m, 3000);

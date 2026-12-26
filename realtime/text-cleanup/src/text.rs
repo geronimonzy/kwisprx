@@ -191,6 +191,8 @@ struct Run {
     terminator: String,
     comma: bool,
     capital: bool,
+    /// Something removed was an English word.
+    english: bool,
 }
 
 impl Run {
@@ -213,6 +215,7 @@ impl Run {
         }
         self.comma |= t.trail.contains(',');
         self.capital |= t.capitalized();
+        self.english |= t.word.is_empty() && !t.core.is_empty();
     }
 
     /// Fixes the punctuation of the last kept token. Returns whether the next
@@ -275,7 +278,10 @@ impl Doc {
                 // Direct speech: `сказал: «Ну, поехали»`.
                 starts |=
                     !run.openers.is_empty() && kept.last().is_some_and(|l| l.trail.ends_with(':'));
-                if starts && run.capital && !t.word.is_empty() {
+                // In Russian text a Latin word is a name with its own spelling, such as "npm".
+                let ordinary =
+                    run.english && t.core.chars().all(|c| c.is_ascii_lowercase() || c == '\'');
+                if starts && run.capital && (!t.word.is_empty() || ordinary) {
                     capitalize(&mut t.core);
                 }
                 if t.newline_before() {

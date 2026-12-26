@@ -1,6 +1,6 @@
 # Agent instructions for `realtime/`
 
-`kwispr-live`, the live dictation app for KDE Plasma on Wayland, in a Cargo workspace of its own. The root `AGENTS.md` applies too.
+`kwispr-live`, the live dictation app for Windows and for KDE Plasma on Wayland, in a Cargo workspace of its own. The root `AGENTS.md` applies too.
 
 | Crate | What it is |
 |---|---|
@@ -9,7 +9,9 @@
 | `live-dictation` | The app: overlay, hotkey, tray, settings, models, pasting. Read its [README](live-dictation/README.md) |
 
 - Keep the two libraries free of desktop and UI code: the Android app is meant to reuse them.
-- `transcribe-cpp` comes from crates.io here. It is separate from the patched copy in `rust-local-stt/vendor/`; do not mix their libraries.
+- Every text the user sees is written in English and Russian side by side with `tr` or `trf!` (`live-dictation/src/lang.rs`). English is the default, and the tests expect it.
+- Windows twins of a module are in `live-dictation/src/win/`.
+- `transcribe-cpp` comes from crates.io here.
 - `live-dictation/catalog.json` is this app's own catalogue. Pin every model by revision, size and SHA-256. The GGUF models folder is shared with the older Kwispr, so never change or delete files there from tests.
 - Users never see the config file: every setting belongs in the settings window, and older configs must keep loading.
 

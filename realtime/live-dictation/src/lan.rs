@@ -1,11 +1,20 @@
 //! What the network mode of the local URL needs: its key and the addresses to give out.
 
-use std::{fs::File, io, io::Read as _, net::Ipv4Addr, path::Path};
+use std::{io, net::Ipv4Addr, path::Path};
 
 /// A new key from the system's secure random source.
 pub fn new_key() -> io::Result<String> {
     let mut bytes = [0; 24];
-    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    #[cfg(not(windows))]
+    io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut bytes)?;
+    #[cfg(windows)]
+    {
+        use windows::Win32::Security::Cryptography::{
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
+        };
+        // SAFETY: fills the slice it is given.
+        unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok()?;
+    }
     Ok(bytes.iter().fold("kw-".to_owned(), |mut key, byte| {
         key += &format!("{byte:02x}");
         key
@@ -27,6 +36,27 @@ pub fn same(given: &str, key: &str) -> bool {
     std::hint::black_box(differences) == 0
 }
 
+/// The address this computer would use for the internet, and that of Tailscale. Choosing a
+/// route sends nothing.
+#[cfg(windows)]
+pub fn interfaces() -> Vec<(String, Ipv4Addr)> {
+    let mut found = Vec::new();
+    for (name, far) in [
+        ("default", "1.1.1.1:53"),
+        ("tailscale", "100.100.100.100:53"),
+    ] {
+        let address = std::net::UdpSocket::bind("0.0.0.0:0")
+            .and_then(|socket| socket.connect(far).and_then(|()| socket.local_addr()));
+        if let Ok(std::net::SocketAddr::V4(address)) = address
+            && !address.ip().is_loopback()
+            && !found.iter().any(|(_, ip)| ip == address.ip())
+        {
+            found.push((name.to_owned(), *address.ip()));
+        }
+    }
+    found
+}
+
 /// Whether another device can reach the computer through this interface: a network card,
 /// something built on one, or Tailscale. Bridges of containers and virtual machines and
 /// their tunnels are not.
@@ -46,6 +76,7 @@ fn leads_outside(sys: &Path, name: &str, depth: u8) -> bool {
 }
 
 /// The IPv4 addresses of the interfaces that are up, with their names.
+#[cfg(not(windows))]
 pub fn interfaces() -> Vec<(String, Ipv4Addr)> {
     let mut found = Vec::new();
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
@@ -84,7 +115,7 @@ pub fn addresses() -> Vec<Ipv4Addr> {
     let sys = Path::new("/sys/class/net");
     interfaces()
         .into_iter()
-        .filter(|(name, _)| leads_outside(sys, name, 0))
+        .filter(|(name, _)| cfg!(windows) || leads_outside(sys, name, 0))
         .map(|(_, ip)| ip)
         .collect()
 }

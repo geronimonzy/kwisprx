@@ -1,6 +1,8 @@
 //! The user's own words, and the one path text takes after recognition: cleaned, then with
 //! developer terms in Latin. Dictation, `--wav` and the check line of the window all use it.
 
+use crate::lang::tr;
+use crate::trf;
 use serde::{Deserialize, Serialize};
 use text_cleanup::{Terms, UserTerm, clean};
 
@@ -85,11 +87,28 @@ pub enum Problem {
 impl Problem {
     pub fn message(&self) -> String {
         match self {
-            Self::Empty => "Напишите, как писать это слово.".into(),
-            Self::NoLetters => "В слове нужна хотя бы одна буква или цифра.".into(),
-            Self::Duplicate(word) => format!("Слово «{word}» уже есть в списке."),
-            Self::BadForm(form) => format!("В варианте «{form}» нет букв."),
-            Self::Taken { form, by } => format!("«{form}» уже слышится как «{by}»."),
+            Self::Empty => tr(
+                "Enter how to write this word.",
+                "Напишите, как писать это слово.",
+            )
+            .into(),
+            Self::NoLetters => tr(
+                "The word needs at least one letter or digit.",
+                "В слове нужна хотя бы одна буква или цифра.",
+            )
+            .into(),
+            Self::Duplicate(word) => trf!(
+                "“{word}” is already in the list.",
+                "Слово «{word}» уже есть в списке."
+            ),
+            Self::BadForm(form) => trf!(
+                "The variant “{form}” has no letters.",
+                "В варианте «{form}» нет букв."
+            ),
+            Self::Taken { form, by } => trf!(
+                "“{form}” is already heard as “{by}”.",
+                "«{form}» уже слышится как «{by}»."
+            ),
         }
     }
 }

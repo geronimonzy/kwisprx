@@ -2,6 +2,8 @@
 //! sit below it. It shows `State`, which the app pushes into it, and reports
 //! every choice back as an event; it keeps no settings of its own.
 
+use crate::lang::tr;
+use crate::trf;
 mod access;
 mod api;
 mod code;
@@ -12,7 +14,6 @@ mod files;
 mod history;
 mod models;
 mod stage;
-mod update;
 
 use std::{
     cell::Cell,
@@ -27,7 +28,8 @@ use gpui::{
     KeyUpEvent, MouseButton, ParentElement as _, Pixels, Render, ResizeEdge, ScrollHandle,
     SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
     TitlebarOptions, Window, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-    WindowDecorations, WindowOptions, div, point, prelude::FluentBuilder as _, px, rgb,
+    WindowControlArea, WindowDecorations, WindowOptions, div, point, prelude::FluentBuilder as _,
+    px, rgb,
 };
 
 use speech_core::device::{self, Choice};
@@ -52,7 +54,9 @@ use field::Field;
 pub use files::{FileAction, summary as files_summary};
 use models::{Look, faded_end, page_header};
 
-const TITLE: &str = "Настройки диктовки";
+fn title() -> &'static str {
+    tr("Dictation settings", "Настройки диктовки")
+}
 /// The visible panel.
 const WIDTH: f32 = 860.;
 const HEIGHT: f32 = 896.;
@@ -64,7 +68,8 @@ const SCREEN_MARGIN: f32 = 80.;
 /// about devices and models arrive a moment later.
 const FITTING: Duration = Duration::from_secs(5);
 /// The invisible margin around it that holds the shadow and the resize edges.
-const SHADOW: f32 = 24.;
+/// Windows draws the shadow itself, outside the window.
+const SHADOW: f32 = if cfg!(windows) { 0. } else { 24. };
 const RADIUS: f32 = 16.;
 const EDGE: f32 = 8.;
 // The grid every page keeps to. The main view has two columns: `SIDE` from the edges,
@@ -162,13 +167,10 @@ pub struct State {
     /// Why the live model is not on the chosen card.
     pub note: Option<String>,
     /// Newer versions of the program.
-    pub update: crate::update::Status,
-    /// The window is wanted on the update page; the number grows with every request.
-    pub update_asked: Option<u64>,
     /// Kwispr has API settings to take over; whether its server is on this computer.
     pub kwispr: Option<bool>,
     pub imports: u64,
-    /// «Проверить»: under way, or its outcome.
+    /// “Test”: under way, or its outcome.
     pub check: Option<Option<Result<(), String>>>,
 }
 
@@ -177,6 +179,9 @@ enum Menu {
     Device,
     Paste,
     Compute,
+    /// The spoken language, on the main view and on the models page.
+    Spoken,
+    SpokenOfModels,
     FileModel,
     FilePeople,
 }
@@ -187,7 +192,6 @@ enum Sub {
     Models,
     Words,
     Access,
-    Update,
     Api,
     Files,
     /// The remembered voices, reached from the files page.
@@ -255,6 +259,8 @@ pub struct Settings {
     open: Option<Menu>,
     /// Items of the open menu, for the arrow keys.
     items: Vec<SharedString>,
+    /// A long menu scrolls.
+    menu_scroll: ScrollHandle,
     capturing: bool,
     /// The captured spec, sent when the key comes up again.
     captured: Option<String>,
@@ -296,10 +302,8 @@ fn is_dark(appearance: WindowAppearance) -> bool {
 
 impl Settings {
     fn new(state: State, sender: Sender, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let page = state.show_models > 0 || state.update_asked.is_some() || state.show_files > 0;
-        let sub = if state.update_asked.is_some() {
-            Sub::Update
-        } else if state.show_files > 0 {
+        let page = state.show_models > 0 || state.show_files > 0;
+        let sub = if state.show_files > 0 {
             Sub::Files
         } else {
             Sub::Models
@@ -322,9 +326,15 @@ impl Settings {
             }
             cx.notify();
         });
-        let written = cx.new(|cx| Field::new("Например, Vercel", cx));
-        let heard = cx.new(|cx| Field::new("версель, весел", cx));
-        let probe = cx.new(|cx| Field::new("открой пул реквест на гитхабе", cx));
+        let written = cx.new(|cx| Field::new("For example, Vercel", "Например, Vercel", cx));
+        let heard = cx.new(|cx| Field::new("versel, ver cell", "версель, весел", cx));
+        let probe = cx.new(|cx| {
+            Field::new(
+                "open a pull request on git hub",
+                "открой пул реквест на гитхабе",
+                cx,
+            )
+        });
         let mut subscriptions = vec![appearance, visibility, activation];
         for field in [&written, &heard] {
             subscriptions.push(cx.observe(field, |this, _, cx| {
@@ -332,7 +342,7 @@ impl Settings {
                 cx.notify();
             }));
         }
-        let port = cx.new(|cx| Field::new("19660", cx).digits(5));
+        let port = cx.new(|cx| Field::new("19660", "19660", cx).digits(5));
         subscriptions.push(cx.observe(&port, |this, _, cx| {
             this.port_problem = None;
             cx.notify();
@@ -370,6 +380,7 @@ impl Settings {
             deleting: None,
             open: None,
             items: Vec::new(),
+            menu_scroll: ScrollHandle::new(),
             capturing: false,
             captured: None,
             refusal: None,
@@ -388,9 +399,12 @@ impl Settings {
         }
     }
 
-    pub fn set(&mut self, state: State, cx: &mut Context<Self>) {
+    pub fn set(&mut self, state: State, window: &mut Window, cx: &mut Context<Self>) {
         if self.state == state {
             return;
+        }
+        if state.config.interface != self.state.config.interface {
+            window.set_window_title(title());
         }
         if state.level.is_none() {
             self.levels.iter_mut().for_each(|l| *l = 0.);
@@ -409,10 +423,6 @@ impl Settings {
         if state.show_models != self.state.show_models {
             self.page = true;
             self.sub = Sub::Models;
-        }
-        if state.update_asked != self.state.update_asked && state.update_asked.is_some() {
-            self.page = true;
-            self.sub = Sub::Update;
         }
         if state.show_files != self.state.show_files {
             self.page = true;
@@ -521,7 +531,7 @@ impl Settings {
     /// main content is little more than a window high, so its two ends are
     /// enough; the models list is scrolled to the row.
     fn scroll_to_focused(&self, window: &Window, cx: &App) {
-        const LOWER: [&str; 11] = [
+        const LOWER: [&str; 13] = [
             "refine",
             "download-gigaam",
             "pause-gigaam",
@@ -533,6 +543,8 @@ impl Settings {
             "autostart",
             "access-open",
             "change-model",
+            "spoken",
+            "interface",
         ];
         let focused = self.focus.iter().find(|(_, h)| h.is_focused(window));
         if self.page && self.sub == Sub::Words {
@@ -548,7 +560,7 @@ impl Settings {
             self.scroll_history(id);
             return;
         }
-        if self.page && matches!(self.sub, Sub::Update | Sub::Api) {
+        if self.page && self.sub == Sub::Api {
             return;
         }
         if self.page {
@@ -596,7 +608,6 @@ impl Settings {
             (None, Sub::Models) => "change-model",
             (None, Sub::Words) => "words-open",
             (None, Sub::Access) => "access-open",
-            (None, Sub::Update) => "update-open",
             (None, Sub::Api) => "change-model",
             (None, Sub::Files) => "files-open",
             (None, Sub::Voices) => "files-open",
@@ -613,7 +624,10 @@ impl Settings {
             return;
         }
         if self.state.busy {
-            self.refusal = Some("Сначала закончите диктовку");
+            self.refusal = Some(tr(
+                "Finish the dictation first",
+                "Сначала закончите диктовку",
+            ));
             return;
         }
         self.capturing = true;
@@ -653,6 +667,7 @@ impl Settings {
         }
         let next = focused.map_or(0, |i| (i as isize + by).rem_euclid(count));
         let id = self.items[next as usize].clone();
+        self.menu_scroll.scroll_to_item(next as usize);
         self.focus_on(&id, window, cx);
         cx.notify();
     }
@@ -781,7 +796,7 @@ impl Settings {
             .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .focus_visible(move |style| style.border_color(colors.text))
-            .child("Сбросить настройки")
+            .child(tr("Reset settings", "Сбросить настройки"))
         });
         Some(
             div()
@@ -823,6 +838,7 @@ impl Settings {
             .text_color(colors.muted)
             .hover(move |style| style.bg(colors.raised).text_color(colors.text))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .occlude()
             .child("×");
         div()
             .h(px(42.))
@@ -832,19 +848,27 @@ impl Settings {
             .flex()
             .items_center()
             .justify_between()
+            // Windows moves the window by the area, Wayland by the call.
+            .window_control_area(WindowControlArea::Drag)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
             .child(
                 div()
                     .text_color(colors.muted)
                     .font_weight(FontWeight::MEDIUM)
-                    .child(TITLE),
+                    .child(title()),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(self.version_control(colors, cx))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .whitespace_nowrap()
+                            .text_color(colors.muted)
+                            .child(trf!("Version {}", "Версия {}", crate::VERSION)),
+                    )
                     .child(close),
             )
     }
@@ -971,7 +995,6 @@ impl Render for Settings {
             Sub::Models => self.models_page(colors, cx),
             Sub::Words => self.words_page(colors, cx),
             Sub::Access => self.access_page(colors, cx),
-            Sub::Update => self.update_page(colors, cx),
             Sub::Api => self.api_page(colors, cx),
             Sub::Files => self.files_page(colors, cx),
             Sub::Voices => self.voices_page(colors, cx),
@@ -1096,16 +1119,14 @@ pub fn open(
         .map(|d| f32::from(d.bounds().size.height) - SCREEN_MARGIN)
         .filter(|&h| h > MIN_HEIGHT)
         .map_or(HEIGHT, |screen| screen.min(HEIGHT));
+    let size = Size::new(px(WIDTH + SHADOW * 2.), px(height + SHADOW * 2.));
     let options = WindowOptions {
         titlebar: Some(TitlebarOptions {
-            title: Some(TITLE.into()),
+            title: Some(title().into()),
             appears_transparent: true,
             ..Default::default()
         }),
-        window_bounds: Some(WindowBounds::Windowed(Bounds {
-            origin: point(px(0.), px(0.)),
-            size: Size::new(px(WIDTH + SHADOW * 2.), px(height + SHADOW * 2.)),
-        })),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
         window_min_size: Some(Size::new(
             px(MIN_WIDTH + SHADOW * 2.),
             px(MIN_HEIGHT + SHADOW * 2.),
@@ -1116,7 +1137,7 @@ pub fn open(
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
-        window.set_window_title(TITLE);
+        window.set_window_title(title());
         cx.new(|cx| Settings::new(state, sender, window, cx))
     });
     cx.spawn(async move |_| match opened.await {

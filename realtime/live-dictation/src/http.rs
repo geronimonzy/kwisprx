@@ -3,16 +3,13 @@
 //! a request with another `Host` or a foreign `Origin` is refused and no CORS header is ever
 //! sent. Neither audio, text nor the key is logged.
 
+use crate::trf;
 #[cfg(test)]
 mod tests;
 
 use std::{
     io,
     net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
-    os::unix::{
-        fs::{FileTypeExt as _, PermissionsExt as _},
-        net::{UnixListener, UnixStream},
-    },
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -21,6 +18,14 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
+
+#[cfg(not(windows))]
+use std::os::unix::{
+    fs::{FileTypeExt as _, PermissionsExt as _},
+    net::{UnixListener, UnixStream},
+};
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 
 use serde_json::json;
 
@@ -175,12 +180,17 @@ impl Private {
     /// A socket left at `path` is replaced: the app's lock makes sure it has no owner.
     pub fn start(path: &Path, service: Service) -> io::Result<Self> {
         match std::fs::symlink_metadata(path) {
+            // A socket is a special file there, neither a file nor a directory.
+            #[cfg(windows)]
+            Ok(found) if !found.is_dir() && found.len() == 0 => std::fs::remove_file(path)?,
+            #[cfg(not(windows))]
             Ok(found) if found.file_type().is_socket() => std::fs::remove_file(path)?,
             Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
             Err(_) => {}
         }
         let listener = UnixListener::bind(path)?;
         // The runtime directory is private already; this holds wherever the socket is.
+        #[cfg(not(windows))]
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
         let target = path.to_owned();
         let listening = Listening::start(
@@ -206,9 +216,7 @@ impl Drop for Private {
 
 /// Where `kwispr-live mcp` finds the app; `None` without a runtime directory.
 pub fn socket_path() -> Option<PathBuf> {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map(|dir| PathBuf::from(dir).join(format!("{}-mcp.sock", instance::name())))
+    crate::config::runtime_home().map(|dir| dir.join(format!("{}-mcp.sock", instance::name())))
 }
 
 /// A new port the server could not take.
@@ -222,9 +230,15 @@ pub struct Refused {
 
 fn why_not(port: u16, error: &io::Error) -> String {
     if error.kind() == io::ErrorKind::AddrInUse {
-        format!("Порт {port} занят другой программой.")
+        trf!(
+            "Port {port} is taken by another program.",
+            "Порт {port} занят другой программой."
+        )
     } else {
-        format!("Не удалось открыть порт {port} ({error}).")
+        trf!(
+            "Could not open port {port} ({error}).",
+            "Не удалось открыть порт {port} ({error})."
+        )
     }
 }
 
@@ -334,7 +348,10 @@ impl Access {
             }
             Err(error) => {
                 log::warn!("cannot open the socket for AI agents: {error}");
-                self.private_failed = Some(format!("Не удалось включить доступ ({error})."));
+                self.private_failed = Some(trf!(
+                    "Could not turn access on ({error}).",
+                    "Не удалось включить доступ ({error})."
+                ));
             }
         }
         false

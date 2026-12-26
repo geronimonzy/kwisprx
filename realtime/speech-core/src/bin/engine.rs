@@ -1,10 +1,9 @@
 //! `kwispr-engine`: one GGUF model behind the frames of `speech_core::wire` on stdin and
 //! stdout. It leaves when stdin closes. Native libraries log to stderr.
 
-use std::{
-    io::{self, BufReader, Write},
-    os::fd::{AsFd, FromRawFd},
-};
+use std::io::{self, BufReader, Write};
+#[cfg(not(windows))]
+use std::os::fd::{AsFd, FromRawFd};
 
 use speech_core::{
     cpp::{devices, CppDiarizer, CppSession},
@@ -13,6 +12,7 @@ use speech_core::{
 };
 use speech_core::{create_session, gigaam, Device, ModelDescription};
 
+#[cfg(not(windows))]
 extern "C" {
     fn dup2(old: i32, new: i32) -> i32;
     fn dlopen(name: *const std::ffi::c_char, flags: i32) -> *mut std::ffi::c_void;
@@ -23,6 +23,7 @@ extern "C" {
 /// Makes CUDA sleep while the card works. By default it spins on a processor core, which
 /// costs more of the processor than recognizing on it. Without the library the load fails
 /// later and says so.
+#[cfg(not(windows))]
 fn wait_asleep() {
     const RTLD_NOW: i32 = 2;
     const BLOCKING_SYNC: u32 = 4;
@@ -44,8 +45,46 @@ fn wait_asleep() {
     }
 }
 
+/// CUDA is not offered on Windows.
+#[cfg(windows)]
+fn wait_asleep() {}
+
+#[cfg(windows)]
+extern "C" {
+    fn _dup2(old: i32, new: i32) -> i32;
+}
+
+/// Keeps the reply pipe for ourselves and points the C library's stdout at stderr, so that a
+/// print inside a native library cannot corrupt a frame.
+#[cfg(windows)]
+fn take_stdout() -> io::Result<std::fs::File> {
+    use std::os::windows::io::AsHandle;
+
+    let pipe = io::stdout().as_handle().try_clone_to_owned()?;
+    // SAFETY: both descriptors belong to the C library. Without a stderr the call fails and
+    // the C library has nowhere to print to.
+    unsafe { _dup2(2, 1) };
+    Ok(std::fs::File::from(pipe))
+}
+
+#[cfg(windows)]
+fn stdin() -> io::Result<std::fs::File> {
+    use std::os::windows::io::AsHandle;
+
+    Ok(std::fs::File::from(
+        io::stdin().as_handle().try_clone_to_owned()?,
+    ))
+}
+
+#[cfg(not(windows))]
+fn stdin() -> io::Result<std::fs::File> {
+    // SAFETY: fd 0 is stdin, read only here.
+    Ok(unsafe { std::fs::File::from_raw_fd(0) })
+}
+
 /// Keeps the reply pipe for ourselves and points fd 1 at stderr, so that a print inside a
 /// native library cannot corrupt a frame.
+#[cfg(not(windows))]
 fn take_stdout() -> io::Result<std::fs::File> {
     let pipe = io::stdout().as_fd().try_clone_to_owned()?;
     // SAFETY: both descriptors are open for the life of the process.
@@ -97,8 +136,7 @@ fn main() -> io::Result<()> {
         std::process::exit(0);
     }
     let mut replies = take_stdout()?;
-    // SAFETY: fd 0 is stdin, read only here.
-    let mut requests = BufReader::new(unsafe { std::fs::File::from_raw_fd(0) });
+    let mut requests = BufReader::new(stdin()?);
     let mut session: Option<Box<dyn StreamingSession>> = None;
     // At most one of the two is loaded.
     let mut diarizer: Option<CppDiarizer> = None;

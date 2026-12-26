@@ -1,6 +1,8 @@
 //! A global hotkey with press and release through KGlobalAccel (KDE only,
 //! silent registration).
 
+use crate::lang::tr;
+use crate::trf;
 use std::{sync::mpsc, time::Instant};
 
 use zbus::blocking::{Connection, Proxy};
@@ -50,11 +52,17 @@ pub fn spawn(spec: String, origin: Instant, sender: Sender) -> mpsc::Sender<Comm
 }
 
 fn unavailable(spec: &str) -> String {
-    format!("Горячая клавиша {spec} недоступна")
+    trf!(
+        "The hotkey {spec} is not available",
+        "Горячая клавиша {spec} недоступна"
+    )
 }
 
 fn taken(spec: &str) -> String {
-    format!("Клавиша {spec} занята другой программой")
+    trf!(
+        "{spec} is taken by another program",
+        "Клавиша {spec} занята другой программой"
+    )
 }
 
 struct Registration {
@@ -64,7 +72,12 @@ struct Registration {
 
 impl Registration {
     fn action(&self) -> [&str; 4] {
-        [&self.component, ACTION, "Kwispr Live", "Диктовка"]
+        [
+            &self.component,
+            ACTION,
+            "Kwispr Live",
+            tr("Dictation", "Диктовка"),
+        ]
     }
 
     fn release(&self) -> zbus::Result<bool> {

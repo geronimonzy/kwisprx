@@ -1,6 +1,7 @@
 //! Which speaker says which word: the turns of a diarization model laid over the timed words
 //! of recognition.
 
+use crate::lang::tr;
 use std::collections::{BTreeMap, HashMap};
 
 use speech_core::{
@@ -40,7 +41,11 @@ impl Diarizer for RemoteDiarizer {
 
 fn failed(error: &dyn std::fmt::Display) -> String {
     log::warn!("diarization: {error}");
-    "движок разделения остановился".into()
+    tr(
+        "the speaker engine stopped",
+        "движок разделения остановился",
+    )
+    .into()
 }
 
 /// The diarization model in an engine of its own, where recognition is set to run.
@@ -49,7 +54,7 @@ pub fn engine(catalog: Catalog, engine: Engine) -> Loader {
         let store = models::store_of(config);
         let model = (catalog.helper(DIARIZER))
             .filter(|m| store.presence(m) == Presence::Installed)
-            .ok_or("модель не скачана")?;
+            .ok_or(tr("the model is not downloaded", "модель не скачана"))?;
         let mut load = wire::Load {
             model: store
                 .path(model, &model.parts[0])
@@ -70,7 +75,11 @@ pub fn engine(catalog: Catalog, engine: Engine) -> Loader {
             Ok(diarizer) => Ok(Box::new(diarizer) as Box<dyn Diarizer>),
             Err(error) => {
                 log::warn!("diarizer: {error}");
-                Err("модель разделения не загрузилась".into())
+                Err(tr(
+                    "the speaker model could not be loaded",
+                    "модель разделения не загрузилась",
+                )
+                .into())
             }
         }
     })

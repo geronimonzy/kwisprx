@@ -1,5 +1,7 @@
 //! Words for the compute devices of GGUF models, and what the window says about them.
 
+use crate::lang::tr;
+use crate::trf;
 use speech_core::device::{Choice, Class, Info};
 
 /// A driver's name of a card, without what tells a user nothing.
@@ -27,17 +29,17 @@ fn short(name: &str) -> String {
 /// The built-in graphics of an AMD processor is named after the processor.
 fn integrated(name: &str) -> &'static str {
     if name.contains("AMD") || name.contains("Radeon") {
-        "Встроенная графика AMD"
+        tr("AMD integrated graphics", "Встроенная графика AMD")
     } else if name.contains("Intel") {
-        "Встроенная графика Intel"
+        tr("Intel integrated graphics", "Встроенная графика Intel")
     } else {
-        "Встроенная графика"
+        tr("Integrated graphics", "Встроенная графика")
     }
 }
 
 fn plain(device: &Info) -> String {
     match device.class {
-        Class::Processor => "Процессор".into(),
+        Class::Processor => tr("Processor", "Процессор").into(),
         Class::Integrated => integrated(&device.name).into(),
         Class::Card => short(&device.name),
     }
@@ -68,7 +70,7 @@ pub fn slow(class: Class) -> bool {
     class != Class::Card
 }
 
-/// What the line under «Где считать» is made from.
+/// What the line under “Run models on” is made from.
 pub struct View<'a> {
     pub choice: &'a Choice,
     pub devices: &'a [Info],
@@ -88,11 +90,11 @@ pub struct View<'a> {
 
 /// The line, and whether it is a complaint.
 pub fn line(view: &View) -> (String, bool) {
-    let name = view.model.unwrap_or("Модель");
+    let name = view.model.unwrap_or(tr("The model", "Модель"));
     let label = |d: &Info| label(d, view.devices);
     let wanted = view.choice.find(view.devices).map(|i| &view.devices[i]);
     let second = || match view.second {
-        Some(second) => format!(" Уточнение: {}.", label(second)),
+        Some(second) => trf!(" Refining: {}.", " Уточнение: {}.", label(second)),
         None => String::new(),
     };
     if let Choice::Card { name: card, .. } = view.choice
@@ -100,23 +102,35 @@ pub fn line(view: &View) -> (String, bool) {
     {
         let card = saved_label(card);
         let live = match (view.gigaam, view.runs_on) {
-            (true, None) => format!(" {name} считает на процессоре."),
+            (true, None) => trf!(
+                " {name} runs on the processor.",
+                " {name} считает на процессоре."
+            ),
             _ => String::new(),
         };
         return (
-            format!("Видеокарта {card} не найдена. Пока выбор автоматический, ваш сохранён.{live}"),
+            trf!(
+                "Graphics card {card} was not found. The choice is automatic for now; yours is kept.{live}",
+                "Видеокарта {card} не найдена. Пока выбор автоматический, ваш сохранён.{live}"
+            ),
             true,
         );
     }
     let slower = |d: Option<&Info>| {
         if d.is_some_and(|d| slow(d.class)) {
-            " Это заметно медленнее видеокарты."
+            tr(
+                " This is noticeably slower than a graphics card.",
+                " Это заметно медленнее видеокарты.",
+            )
         } else {
             ""
         }
     };
     if view.loading {
-        return ("Модель загружается…".into(), false);
+        return (
+            tr("The model is loading…", "Модель загружается…").into(),
+            false,
+        );
     }
     if view.gigaam {
         return match (view.runs_on, view.note) {
@@ -124,10 +138,17 @@ pub fn line(view: &View) -> (String, bool) {
                 if view.second.map(Info::choice) == Some(wanted.unwrap_or(card).choice()) =>
             {
                 let card = label(wanted.unwrap_or(card));
-                (format!("{name} и уточнение считает {card}."), false)
+                (
+                    trf!(
+                        "{name} and refining run on {card}.",
+                        "{name} и уточнение считает {card}."
+                    ),
+                    false,
+                )
             }
             (Some(card), _) => (
-                format!(
+                trf!(
+                    "{name} now runs on: {}.{}",
                     "{name} сейчас считает: {}.{}",
                     label(wanted.unwrap_or(card)),
                     second()
@@ -135,21 +156,36 @@ pub fn line(view: &View) -> (String, bool) {
                 false,
             ),
             (None, Some(why)) => (
-                format!("{name} считает на процессоре: {why}.{}", second()),
+                trf!(
+                    "{name} runs on the processor: {why}.{}",
+                    "{name} считает на процессоре: {why}.{}",
+                    second()
+                ),
                 true,
             ),
             (None, None) => {
                 let tail = match view.second {
                     Some(_) => second(),
-                    None => " Перенести его можно только на карту NVIDIA.".into(),
+                    None => tr(
+                        " It can only be moved to an NVIDIA card.",
+                        " Перенести его можно только на карту NVIDIA.",
+                    )
+                    .into(),
                 };
-                (format!("{name} считает на процессоре.{tail}"), false)
+                (
+                    trf!(
+                        "{name} runs on the processor.{tail}",
+                        "{name} считает на процессоре.{tail}"
+                    ),
+                    false,
+                )
             }
         };
     }
     let Some(runs_on) = view.runs_on else {
         return (
-            format!(
+            trf!(
+                "For models other than GigaAM-v4.{}",
                 "Для моделей, кроме GigaAM-v4.{}",
                 slower(view.choice.resolve(view.devices))
             ),
@@ -158,14 +194,16 @@ pub fn line(view: &View) -> (String, bool) {
     };
     match wanted {
         Some(wanted) if wanted.choice() != runs_on.choice() => (
-            format!(
+            trf!(
+                "Could not switch: {name} still runs on: {}.",
                 "Перейти не получилось: {name} по-прежнему считает: {}.",
                 label(runs_on)
             ),
             true,
         ),
         _ => (
-            format!(
+            trf!(
+                "{name} now runs on: {}.{}",
                 "{name} сейчас считает: {}.{}",
                 label(runs_on),
                 slower(Some(runs_on))
@@ -221,7 +259,7 @@ mod tests {
         let labels: Vec<_> = devices.iter().map(|d| label(d, &devices)).collect();
         assert_eq!(
             labels,
-            ["NVIDIA RTX 3080 Ti", "Встроенная графика AMD", "Процессор"]
+            ["NVIDIA RTX 3080 Ti", "AMD integrated graphics", "Processor"]
         );
         assert_eq!(
             short("Intel(R) Arc(tm) A770 Graphics (DG2)"),
@@ -241,7 +279,7 @@ mod tests {
         let auto = Choice::Auto;
         assert_eq!(
             line(&view(&auto, &devices)),
-            ("Whisper сейчас считает: NVIDIA RTX 3080 Ti.".into(), false)
+            ("Whisper now runs on: NVIDIA RTX 3080 Ti.".into(), false)
         );
         // Chosen, but still where it was.
         let cpu = Choice::Processor;
@@ -249,7 +287,7 @@ mod tests {
         let gone = Choice::parse("card|9|z|NVIDIA GeForce RTX 4090");
         let (text, bad) = line(&view(&gone, &devices));
         assert!(
-            bad && text.starts_with("Видеокарта NVIDIA RTX 4090 не найдена"),
+            bad && text.starts_with("Graphics card NVIDIA RTX 4090 was not found"),
             "{text}"
         );
         let mut live = view(&cpu, &devices);
@@ -258,39 +296,36 @@ mod tests {
         live.runs_on = None;
         let (text, bad) = line(&live);
         assert!(
-            !bad && text.starts_with("GigaAM-v4 считает на процессоре."),
+            !bad && text.starts_with("GigaAM-v4 runs on the processor."),
             "{text}"
         );
-        live.note = Some("нет CUDA");
+        live.note = Some("no CUDA");
         assert_eq!(
             line(&live),
-            ("GigaAM-v4 считает на процессоре: нет CUDA.".into(), true)
+            ("GigaAM-v4 runs on the processor: no CUDA.".into(), true)
         );
         let card = devices[0].choice();
         live.choice = &card;
         live.note = None;
         live.runs_on = devices.first();
-        assert_eq!(
-            line(&live).0,
-            "GigaAM-v4 сейчас считает: NVIDIA RTX 3080 Ti."
-        );
+        assert_eq!(line(&live).0, "GigaAM-v4 now runs on: NVIDIA RTX 3080 Ti.");
         // Short enough for one line, whether the second pass is there or elsewhere.
         live.second = devices.first();
         assert_eq!(
             line(&live).0,
-            "GigaAM-v4 и уточнение считает NVIDIA RTX 3080 Ti."
+            "GigaAM-v4 and refining run on NVIDIA RTX 3080 Ti."
         );
         live.second = devices.get(1);
         assert_eq!(
             line(&live).0,
-            "GigaAM-v4 сейчас считает: NVIDIA RTX 3080 Ti. Уточнение: Встроенная графика AMD."
+            "GigaAM-v4 now runs on: NVIDIA RTX 3080 Ti. Refining: AMD integrated graphics."
         );
         live.second = None;
         live.choice = &gone;
         live.runs_on = None;
-        assert!(line(&live).0.ends_with("GigaAM-v4 считает на процессоре."));
+        assert!(line(&live).0.ends_with("GigaAM-v4 runs on the processor."));
         let mut on_cpu = view(&cpu, &devices);
         on_cpu.runs_on = devices.last();
-        assert!(line(&on_cpu).0.ends_with("медленнее видеокарты."));
+        assert!(line(&on_cpu).0.ends_with("slower than a graphics card."));
     }
 }

@@ -1,5 +1,6 @@
 //! Clipboard, synthetic paste keys, clipboard restore. Runs on its own thread.
 
+use crate::lang::tr;
 use std::{
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -11,9 +12,21 @@ use crate::{
     keystate::Modifiers,
 };
 
-const IN_CLIPBOARD: &str = "Не вставилось: текст в буфере обмена";
-const NO_YDOTOOL: &str = "ydotool не установлен: текст в буфере обмена";
-const NO_CLIPBOARD: &str = "Буфер обмена недоступен";
+fn in_clipboard() -> &'static str {
+    tr(
+        "Could not paste: the text is on the clipboard",
+        "Не вставилось: текст в буфере обмена",
+    )
+}
+fn no_ydotool() -> &'static str {
+    tr(
+        "ydotool is not installed: the text is on the clipboard",
+        "ydotool не установлен: текст в буфере обмена",
+    )
+}
+fn no_clipboard() -> &'static str {
+    tr("The clipboard is not available", "Буфер обмена недоступен")
+}
 
 /// How long held modifiers are waited out before giving up.
 const MODIFIER_LIMIT: Duration = Duration::from_secs(5);
@@ -44,7 +57,7 @@ fn ydotool(args: &[&str]) -> Result<(), String> {
         .stdout(Stdio::null())
         .spawn()
         .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => NO_YDOTOOL.to_string(),
+            std::io::ErrorKind::NotFound => no_ydotool().to_string(),
             _ => format!("ydotool: {e}"),
         })?;
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -99,11 +112,11 @@ impl Paster {
     /// The error is the short message for the overlay.
     pub fn paste(&mut self, text: &str, method: PasteMethod) -> Result<(), String> {
         let Some(clipboard) = &self.clipboard else {
-            return Err(NO_CLIPBOARD.into());
+            return Err(no_clipboard().into());
         };
         let report = |e: String| {
             log::error!("{e}");
-            NO_CLIPBOARD.to_string()
+            no_clipboard().to_string()
         };
         if method == PasteMethod::None {
             return clipboard
@@ -135,7 +148,12 @@ impl Paster {
         if let Some(modifiers) = &mut self.modifiers {
             match modifiers.wait_released(MODIFIER_LIMIT) {
                 Ok(true) => {}
-                Ok(false) => return keep("Клавиши не отпущены: текст в буфере обмена"),
+                Ok(false) => {
+                    return keep(tr(
+                        "Keys are still held: the text is on the clipboard",
+                        "Клавиши не отпущены: текст в буфере обмена",
+                    ));
+                }
                 Err(error) => log::warn!("{error}"),
             }
         }
@@ -143,10 +161,10 @@ impl Paster {
         let pressed = Instant::now();
         if let Err(error) = press(method) {
             log::error!("{error}");
-            return keep(if error == NO_YDOTOOL {
-                NO_YDOTOOL
+            return keep(if error == no_ydotool() {
+                no_ydotool()
             } else {
-                IN_CLIPBOARD
+                in_clipboard()
             });
         }
 
@@ -163,7 +181,7 @@ impl Paster {
                 Some(at) if at.elapsed() >= QUIET => break,
                 None if pressed.elapsed() >= READ_LIMIT => {
                     log::warn!("nothing read the clipboard after the paste keys");
-                    return keep(IN_CLIPBOARD);
+                    return keep(in_clipboard());
                 }
                 _ => {}
             }
