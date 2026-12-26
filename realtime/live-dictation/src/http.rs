@@ -101,19 +101,25 @@ pub enum Reach {
     Tailscale,
 }
 
+/// How long closing waits for the thread that accepts connections.
+const CLOSING: Duration = Duration::from_secs(3);
+
+/// An open connection, held until the listener has seen it.
+type Visit = Box<dyn std::any::Any>;
+
 /// The thread that accepts connections; dropped, it closes the listener.
 struct Listening {
     stopping: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     /// Connects once, so that the waiting thread looks at `stopping`.
-    wake: Box<dyn Fn() -> bool + Send>,
+    wake: Box<dyn Fn() -> Option<Visit> + Send>,
 }
 
 impl Listening {
     fn start<S: Stream>(
         name: &str,
         accept: impl FnMut() -> io::Result<S> + Send + 'static,
-        wake: impl Fn() -> bool + Send + 'static,
+        wake: impl Fn() -> Option<Visit> + Send + 'static,
         service: Service,
         source: Source,
     ) -> io::Result<Self> {
@@ -133,10 +139,24 @@ impl Listening {
 impl Drop for Listening {
     fn drop(&mut self) {
         self.stopping.store(true, Ordering::SeqCst);
-        if (self.wake)()
-            && let Some(thread) = self.thread.take()
-        {
-            let _ = thread.join();
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        // One wake-up may get lost, and the window waits for this: ask again, not forever.
+        let started = Instant::now();
+        while let Some(_visit) = (self.wake)() {
+            let asked = Instant::now();
+            while !thread.is_finished() && asked.elapsed() < Duration::from_millis(250) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            if thread.is_finished() {
+                let _ = thread.join();
+                return;
+            }
+            if started.elapsed() > CLOSING {
+                log::warn!("a listener did not close in time");
+                return;
+            }
         }
     }
 }
@@ -168,7 +188,10 @@ impl Server {
         let listening = Listening::start(
             "http",
             move || listener.accept().map(|(stream, _)| stream),
-            move || TcpStream::connect_timeout(&address, Duration::from_secs(1)).is_ok(),
+            move || {
+                let visit = TcpStream::connect_timeout(&address, Duration::from_secs(1));
+                visit.ok().map(|v| Box::new(v) as Visit)
+            },
             service,
             Source::Port(port, key.clone(), reach),
         )?;
@@ -214,7 +237,7 @@ impl Private {
         let listening = Listening::start(
             "mcp-socket",
             move || listener.accept().map(|(stream, _)| stream),
-            move || UnixStream::connect(&target).is_ok(),
+            move || (UnixStream::connect(&target).ok()).map(|v| Box::new(v) as Visit),
             service,
             Source::Socket,
         )?;
