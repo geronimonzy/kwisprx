@@ -1,7 +1,7 @@
-//! Model files on disk, laid out as `kwispr-models.py` lays them out: GGUF files by name in one
-//! directory, each with a `.kwispr-model.json` beside it when we put it there. GigaAM-v4 keeps
-//! its own directory. Files that are already there are only read; each is hashed once, and the
-//! result is remembered with its size and modification time.
+//! Model files on disk: GGUF files by name in one directory, each with a `.kwispr-model.json`
+//! beside it when we put it there. GigaAM-v4 keeps its own directory. Files that are already
+//! there are only read; each is hashed once, and the result is remembered with its size and
+//! modification time.
 
 use std::{
     collections::HashMap,
@@ -17,7 +17,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::catalog::{Kind, Model, Part};
 
-/// As `kwispr-models.py`: `KWISPR_MODEL_DIR`, else under `XDG_DATA_HOME`.
+/// `KWISPR_MODEL_DIR`, else under `XDG_DATA_HOME`.
 pub fn default_models_directory() -> PathBuf {
     let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
     if let Some(dir) = set("KWISPR_MODEL_DIR") {

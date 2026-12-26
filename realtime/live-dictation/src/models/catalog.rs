@@ -82,7 +82,7 @@ impl Text {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Model {
-    /// The slug of `kwispr-models.py`.
+    /// A stable name, such as `gigaam-v4`.
     pub id: String,
     pub name: Text,
     pub group: Group,

@@ -29,8 +29,8 @@ const KEPT: usize = 12;
 const LONGEST_MS: u64 = 6_000;
 
 /// How alike a speaker must be to a remembered voice, how far ahead of the next one, and
-/// from how many stretches. Measured by `scripts/voice-bench.py`; a wrong name is worse
-/// than none.
+/// from how many stretches. Chosen by measuring on recorded voices; a wrong name is
+/// worse than none.
 const SIMILARITY: f32 = 0.62;
 const LEAD: f32 = 0.10;
 const HEARD: usize = 2;
@@ -374,29 +374,5 @@ mod tests {
         assert_eq!(spread.len(), PROBES);
         assert_eq!(spread[0], (0, 6_000));
         assert!(spread[PROBES - 1].0 >= 300_000, "{spread:?}");
-    }
-}
-
-#[cfg(test)]
-mod bench {
-    use speech_core::voice::VoiceModel;
-
-    /// For `scripts/voice-bench.py`: prints of the raw 16 kHz `f32` files it lists.
-    #[test]
-    #[ignore = "needs the files of scripts/voice-bench.py and ONNX Runtime"]
-    fn voice_bench() {
-        let folder = std::env::var("KWISPR_VOICE_BENCH").expect("the bench folder");
-        let model = std::env::var("KWISPR_VOICE_MODEL").expect("the model");
-        let mut model = VoiceModel::load(model.as_ref(), 4).unwrap();
-        let list = std::fs::read_to_string(format!("{folder}/list")).unwrap();
-        let mut out = Vec::new();
-        for name in list.lines() {
-            let raw = std::fs::read(format!("{folder}/{name}")).unwrap();
-            let samples = speech_core::wire::decode_samples(&raw);
-            for value in model.embed(&samples).unwrap() {
-                out.extend(value.to_le_bytes());
-            }
-        }
-        std::fs::write(format!("{folder}/prints"), out).unwrap();
     }
 }

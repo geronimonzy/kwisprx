@@ -106,8 +106,8 @@ digits or non-Latin letters and guesses under four letters are skipped.
 
 A guess found among ordinary Russian words is dropped, so "Cursor" or "Clerk"
 never captures "курсор" or "клерк". The words are a Bloom filter,
-`src/terms/common-words.bloom` (105 KB), made by
-`scripts/common-words-filter.py` from [Tatoeba](https://tatoeba.org) sentences
+`src/terms/common-words.bloom` (105 KB), made
+from [Tatoeba](https://tatoeba.org) sentences
 (CC BY 2.0 FR; see `common-words.NOTICE` beside it). This is not a guarantee for rare words: of guesses for 3000
 random English words, 374 of 554 000 were in a 1.5 million word-form list.
 
