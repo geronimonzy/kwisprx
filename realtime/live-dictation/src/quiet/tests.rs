@@ -70,7 +70,7 @@ struct Place(PathBuf);
 
 impl Place {
     fn new(test: &str) -> Self {
-        let name = format!("kwispr-quiet-{}-{test}", std::process::id());
+        let name = format!("kwisprx-quiet-{}-{test}", std::process::id());
         Self(std::env::temp_dir().join(name).join("quiet.json"))
     }
 

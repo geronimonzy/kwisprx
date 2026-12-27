@@ -312,7 +312,7 @@ KWISPR_LANGUAGE=
 #[test]
 fn the_key_stays_in_a_private_file_and_old_files_load() {
     use crate::config::{self, Config};
-    let path = std::env::temp_dir().join(format!("kwispr-remote-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("kwisprx-remote-{}.toml", std::process::id()));
     std::fs::write(&path, "# mine\nhotkey = \"F9\"\n").unwrap();
     let old = Config::load(&path).unwrap();
     assert_eq!(old.remote, Remote::default());

@@ -35,8 +35,8 @@ impl Fields {
             prompt: cx.new(|cx| Field::new("Optional", "Необязательно", cx).long(4096)),
             vocabulary: cx.new(|cx| {
                 Field::new(
-                    "Separated by commas: Kwispr, Codex",
-                    "Через запятую: Kwispr, Codex",
+                    "Separated by commas: kwisprx, Codex",
+                    "Через запятую: kwisprx, Codex",
                     cx,
                 )
                 .long(4096)
@@ -618,8 +618,8 @@ impl Settings {
             )
         } else {
             tr(
-                "For your own server: Kwispr Live on another computer, started with “kwispr-live serve”.",
-                "Для своего сервера: Kwispr Live на другом компьютере, запущенный командой «kwispr-live serve».",
+                "For your own server: kwisprx on another computer, started with “kwisprx serve”.",
+                "Для своего сервера: kwisprx на другом компьютере, запущенный командой «kwisprx serve».",
             )
         };
         let switch = self.switch("api-live", on, colors, cx, Event::LiveText);

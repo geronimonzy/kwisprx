@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn bridges_of_containers_are_left_out() {
-        let sys = std::env::temp_dir().join(format!("kwispr-net-{}", std::process::id()));
+        let sys = std::env::temp_dir().join(format!("kwisprx-net-{}", std::process::id()));
         for path in [
             "enp1s0/device",
             "br0/lower_enp1s0",

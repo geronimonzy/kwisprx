@@ -33,6 +33,7 @@ mod lang;
 mod live;
 mod mcp;
 mod models;
+mod moved;
 mod options;
 mod overlay;
 #[cfg_attr(windows, path = "win/paste.rs")]
@@ -54,29 +55,29 @@ mod wav;
 mod words;
 
 /// The version of the whole repository, which `build.rs` reads from its `VERSION` file.
-pub const VERSION: &str = env!("KWISPR_VERSION");
+pub const VERSION: &str = env!("KWISPRX_VERSION");
 
 use std::{io::Write as _, path::PathBuf, time::SystemTime};
 
 use config::Config;
 
 const USAGE: &str = "usage:
-  kwispr-live [--config FILE]                 run the app (tray icon and hotkey);
+  kwisprx [--config FILE]                 run the app (tray icon and hotkey);
                                               opens the settings if it already runs
-  kwispr-live [--config FILE] --transcribe FILE... | --settings      run it and show the settings window
-  kwispr-live [--config FILE] --background    run it; do nothing if it already runs
-  kwispr-live [--config FILE] --print-config  show the effective configuration
-  kwispr-live [--config FILE] [--full-speed] [--model ID] --wav FILE...
+  kwisprx [--config FILE] --transcribe FILE... | --settings      run it and show the settings window
+  kwisprx [--config FILE] --background    run it; do nothing if it already runs
+  kwisprx [--config FILE] --print-config  show the effective configuration
+  kwisprx [--config FILE] [--full-speed] [--model ID] --wav FILE...
                                               recognize files instead of the microphone
-  kwispr-live [--config FILE] mcp             serve AI agents over stdin and stdout (MCP)
-  kwispr-live [--config FILE] serve [--model ID] [--port N] [--lan] [--show-key]
+  kwisprx [--config FILE] mcp             serve AI agents over stdin and stdout (MCP)
+  kwisprx [--config FILE] serve [--model ID] [--port N] [--lan] [--show-key]
                                               recognize for other computers, without a window;
                                               for Tailscale only, unless --lan opens it wider
-  kwispr-live ctl start|stop|toggle|cancel|settings|quit";
+  kwisprx ctl start|stop|toggle|cancel|settings|quit";
 
 fn logger() {
     env_logger::Builder::from_env(
-        env_logger::Env::default().default_filter_or("warn,kwispr_live=info"),
+        env_logger::Env::default().default_filter_or("warn,kwisprx=info"),
     )
     .format(|out, record| {
         // Unix time, so that the log lines up with injected keys.
@@ -143,7 +144,7 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             "--model" => model = Some(rest.next().ok_or(USAGE)?),
             "--wav" => files = Some(rest.by_ref().collect::<Vec<_>>()),
             "--version" => {
-                println!("kwispr-live {VERSION}");
+                println!("kwisprx {VERSION}");
                 return Ok(());
             }
             "--help" | "-h" => {
@@ -159,6 +160,9 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
         Some(path) => std::path::absolute(path).map_err(|e| e.to_string())?,
         None => Config::default_path(),
     };
+    if path == Config::default_path() {
+        moved::bring();
+    }
     let loaded = Config::load(&path);
     if print {
         let config = loaded?;

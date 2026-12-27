@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs live dictation for this user: the binary, the GGUF engine with its
 # libraries, the ONNX Runtime CPU library and, if given, the GigaAM-v4 model
-# under ~/.local/share/kwispr-live, plus the menu entry and its icon under
+# under ~/.local/share/kwisprx, plus the menu entry and its icon under
 # ~/.local/share. No unit and no autostart: that is a switch in the settings
 # window. Without MODEL_DIR the model is downloaded from the settings window.
 #
@@ -19,7 +19,7 @@ fi
 model=
 [[ $# -eq 0 ]] || model=$(realpath -e -- "$1")
 dir=$(cd "$(dirname "$0")/.." && pwd)
-dest=$HOME/.local/share/kwispr-live
+dest=$HOME/.local/share/kwisprx
 # shellcheck source=live-lib.sh
 source "$dir/scripts/live-lib.sh"
 
@@ -57,4 +57,4 @@ if [[ -n $model ]]; then
     done <<<"$model_sums"
 fi
 
-echo "installed; start \"Kwispr Live\" from the menu or run $dest/bin/kwispr-live"
+echo "installed; start \"kwisprx\" from the menu or run $dest/bin/kwisprx"

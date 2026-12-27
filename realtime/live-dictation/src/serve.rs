@@ -1,4 +1,4 @@
-//! `kwispr-live serve`: recognition for other computers, on one that needs no screen. It has
+//! `kwisprx serve`: recognition for other computers, on one that needs no screen. It has
 //! the same doors as the “Local URL” of the app and shares its settings and models.
 
 use std::{path::Path, sync::mpsc, time::Duration};
@@ -69,7 +69,7 @@ pub fn run(mut config: Config, path: &Path, options: Options) -> Result<(), Stri
     };
     let _server = Server::reaching(port, Some(&config.api_key), reach, service)
         .map_err(|e| format!("cannot listen on port {port}: {e}"))?;
-    println!("kwispr-live serves {} on:", config.model);
+    println!("kwisprx serves {} on:", config.model);
     let addresses = lan::addresses();
     for ip in (addresses.iter()).filter(|ip| options.lan || lan::in_tailscale((**ip).into())) {
         println!("  http://{ip}:{port}/v1/audio/transcriptions");

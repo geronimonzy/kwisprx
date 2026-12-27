@@ -11,7 +11,7 @@ GitHub runs none.
 ```bash
 cd realtime
 ./build-in-podman.sh                                   # release build of the app
-./build-in-podman.sh build --release -p speech-core --features transcribe-cpp --bin kwispr-engine
+./build-in-podman.sh build --release -p speech-core --features transcribe-cpp --bin kwisprx-engine
 ./build-in-podman.sh test --release --features speech-core/transcribe-cpp
 ./build-in-podman.sh fmt --check
 ./build-in-podman.sh clippy --release --all-targets --features speech-core/transcribe-cpp -- -D warnings
@@ -21,7 +21,7 @@ The speech engine is not compiled: `scripts/fetch-engine.sh` downloads the offic
 transcribe.cpp, checks its SHA-256, and cargo links to it through `TRANSCRIBE_DIR`. Without that
 variable cargo builds it from source, which needs CMake.
 
-The cache is `~/.cache/kwispr-rt-gpui`; `IMAGE=` reuses an existing Arch image with Rust and
+The cache is `~/.cache/kwisprx-build`; `IMAGE=` reuses an existing Arch image with Rust and
 the packages from `Containerfile`; `JOBS=` defaults to 10. Versions are pinned in
 `realtime/Cargo.lock` (`gpui` 0.3.0, `ksni` 0.3.9, `ort` 2.0.0-rc.15).
 
@@ -44,9 +44,9 @@ language are in [`spoken.rs`](../realtime/live-dictation/src/spoken.rs).
 
 ## A second copy
 
-- `KWISPR_LIVE_INSTANCE=name` gives a second copy its own lock, socket, hotkey component,
+- `KWISPRX_INSTANCE=name` gives a second copy its own lock, socket, hotkey component,
   app id and autostart entry, for testing next to the installed one.
-  `KWISPR_LIVE_THEME=light|dark` and `KWISPR_LIVE_MOTION=reduce` override the system.
+  `KWISPRX_THEME=light|dark` and `KWISPRX_MOTION=reduce` override the system.
 
 ## Overlay notes
 

@@ -1,4 +1,4 @@
-//! Model files on disk: GGUF files by name in one directory, each with a `.kwispr-model.json`
+//! Model files on disk: GGUF files by name in one directory, each with a `.kwisprx-model.json`
 //! beside it when we put it there. GigaAM-v4 keeps its own directory. Files that are already
 //! there are only read; each is hashed once, and the result is remembered with its size and
 //! modification time.
@@ -17,13 +17,13 @@ use sha2::{Digest as _, Sha256};
 
 use super::catalog::{Kind, Model, Part};
 
-/// `KWISPR_MODEL_DIR`, else under `XDG_DATA_HOME`.
+/// `KWISPRX_MODEL_DIR`, else under `XDG_DATA_HOME`.
 pub fn default_models_directory() -> PathBuf {
     let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
-    if let Some(dir) = set("KWISPR_MODEL_DIR") {
+    if let Some(dir) = set("KWISPRX_MODEL_DIR") {
         return dir.into();
     }
-    crate::config::data_home().join("kwispr/models")
+    crate::config::data_home().join("kwisprx/models")
 }
 
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
@@ -252,7 +252,7 @@ impl Store {
     }
 
     fn manifest(&self, name: &str) -> PathBuf {
-        self.models.join(format!("{name}.kwispr-model.json"))
+        self.models.join(format!("{name}.kwisprx-model.json"))
     }
 
     /// Deletes the model's files and nothing else.

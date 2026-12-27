@@ -10,13 +10,13 @@ One computer can recognize for the others, for instance the one with the graphic
 [Tailscale](https://tailscale.com). On it, without a window or a screen:
 
 ```bash
-kwispr-live serve --model nemotron-3.5-asr-streaming-0.6b
+kwisprx serve --model nemotron-3.5-asr-streaming-0.6b
 ```
 
 It downloads the model if it is not there, keeps it in memory, and prints its addresses and where
 the key is; `--show-key` prints the key itself, which is made at the first start. `--port N`
 changes the port (19660). Only Tailscale and the computer itself are listened to; `--lan` opens
-it to the local network, where the connection is not encrypted. It uses the same `live.toml` and
+it to the local network, where the connection is not encrypted. It uses the same `settings.toml` and
 models as the app, and [the same API](integrations.md#the-local-url).
 
 On the computer you dictate on, open Models → “Through an API”, enter `NAME:19660` (the
@@ -32,12 +32,12 @@ Tailscale name or address) and the key, turn on “Show the text while you speak
 - A name is accepted only if it leads into Tailscale, so the key never goes elsewhere in plain text.
 - One dictation is recognized at a time; another computer's waits for its turn.
 
-To start it together with a Linux computer, put this into `~/.config/systemd/user/kwispr-server.service`,
-then run `systemctl --user enable --now kwispr-server` and `loginctl enable-linger`:
+To start it together with a Linux computer, put this into `~/.config/systemd/user/kwisprx-server.service`,
+then run `systemctl --user enable --now kwisprx-server` and `loginctl enable-linger`:
 
 ```ini
 [Service]
-ExecStart=%h/.local/share/kwispr-live/bin/kwispr-live serve --model nemotron-3.5-asr-streaming-0.6b
+ExecStart=%h/.local/share/kwisprx/bin/kwisprx serve --model nemotron-3.5-asr-streaming-0.6b
 Restart=on-failure
 RestartSec=10
 
@@ -57,7 +57,7 @@ model, key, language, prompt and vocabulary, and “Test”, which sends a gener
 never the microphone.
 
 - **Privacy.** While it is chosen, every recording goes to the address shown, and the overlay
-  carries an “API” sign. The key stays in `live.toml` (mode 0600), is hidden by
+  carries an “API” sign. The key stays in `settings.toml` (mode 0600), is hidden by
   `--print-config`, and never follows a redirect. `http` is accepted only for this computer,
   private addresses and names of Tailscale. Proxy variables apply to `https` only, and certificates are checked
   against the bundled web roots, not the system store.

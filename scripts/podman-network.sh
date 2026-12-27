@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Shared by the source build wrappers. Podman forwards proxy environment
 # variables, but the host's loopback address is not the container's loopback.
-kwispr_podman_network_args() {
+kwisprx_podman_network_args() {
   podman_network_args=()
-  case ${KWISPR_PODMAN_NETWORK:-auto} in
+  case ${KWISPRX_PODMAN_NETWORK:-auto} in
     host) podman_network_args=(--network=host); return ;;
     default) return ;;
     auto) ;;
-    *) echo 'Invalid KWISPR_PODMAN_NETWORK (expected auto, host, or default)' >&2; return 2 ;;
+    *) echo 'Invalid KWISPRX_PODMAN_NETWORK (expected auto, host, or default)' >&2; return 2 ;;
   esac
 
   local name authority host

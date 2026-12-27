@@ -116,7 +116,7 @@ fn serve(body: Vec<u8>) -> Server {
 fn temporary() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "kwispr-models-test-{}-{}",
+        "kwisprx-models-test-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
@@ -229,7 +229,7 @@ fn a_file_is_installed_with_its_description() {
     assert_eq!(run.end().1, Progress::Done);
     assert_eq!(std::fs::read(root.join("models/m.gguf")).unwrap(), content);
     let manifest: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(root.join("models/m.gguf.kwispr-model.json")).unwrap(),
+        &std::fs::read(root.join("models/m.gguf.kwisprx-model.json")).unwrap(),
     )
     .unwrap();
     assert_eq!(manifest["artifact_sha256"], sha(&content));
@@ -479,7 +479,7 @@ fn files_already_there_are_hashed_once_and_left_alone() {
     // Remembered over a restart.
     let again = self::store(&root);
     assert_eq!(again.presence(&model), Presence::Installed);
-    assert!(!store.models.join("m.gguf.kwispr-model.json").exists());
+    assert!(!store.models.join("m.gguf.kwisprx-model.json").exists());
     std::fs::write(store.models.join("m.gguf"), bytes(1000, 12)).unwrap();
     assert_eq!(again.presence(&model), Presence::Unchecked);
     assert_eq!(again.verify(&model), Presence::Foreign);

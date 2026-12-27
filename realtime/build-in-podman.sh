@@ -5,10 +5,10 @@ set -euo pipefail
 dir=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=../scripts/podman-network.sh
 source "$dir/../scripts/podman-network.sh"
-kwispr_podman_network_args
-cache=${KWISPR_GPUI_CACHE:-$HOME/.cache/kwispr-rt-gpui}
+kwisprx_podman_network_args
+cache=${KWISPRX_GPUI_CACHE:-$HOME/.cache/kwisprx-build}
 jobs=${JOBS:-10}
-image=${IMAGE:-kwispr-rt-gpui-builder}
+image=${IMAGE:-kwisprx-build-builder}
 [ $# -gt 0 ] || set -- build --release --locked
 mkdir -p "$cache/cargo" "$cache/target"
 "$dir/scripts/fetch-engine.sh" "$cache/engine"

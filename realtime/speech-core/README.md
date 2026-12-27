@@ -13,8 +13,8 @@ and the four ONNX graphs it names. ONNX Runtime is loaded at run time from
 `cpp` runs models through transcribe.cpp 0.6.0 (the crates.io `transcribe-cpp`, linked
 to the official build that `../scripts/fetch-engine.sh` downloads): streaming ones give
 partials, the others recognize in `finish` (`live()` tells which). `remote` is the same trait over the
-`kwispr-engine` child process, so the caller links no native code of it. `device` describes
-the compute devices (`kwispr-engine --devices`) and remembers a chosen one. The engine's
+`kwisprx-engine` child process, so the caller links no native code of it. `device` describes
+the compute devices (`kwisprx-engine --devices`) and remembers a chosen one. The engine's
 libraries are gathered into `target/<profile>/engine-lib`; put that on `LD_LIBRARY_PATH`.
 
 `cpp::CppDiarizer` (and `remote::RemoteDiarizer` over the same process) tells who speaks
@@ -49,7 +49,7 @@ ORT_DYLIB_PATH=/path/libonnxruntime.so transcribe --model MODEL_DIR --threads 4 
 It prints captions and a JSON line with load, per-push and `finish` timings.
 The CUDA device also needs a CUDA build of ONNX Runtime, the CUDA 13 libraries and cuDNN 9
 on `LD_LIBRARY_PATH`. The `int8` main graph is meant for CPU; use the FP32 graph on a GPU.
-`kwispr-engine` is built with `cuda` too and runs GigaAM-v4 on a card for the app
+`kwisprx-engine` is built with `cuda` too and runs GigaAM-v4 on a card for the app
 (`remote::RemoteSession::load_gigaam`).
 
 `examples/parity.rs` dumps token ids, emission frames and the caption sequence as JSON lines

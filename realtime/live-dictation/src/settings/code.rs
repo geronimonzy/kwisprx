@@ -32,7 +32,7 @@ pub(super) struct Code {
 
 /// The running program, as other programs have to start it.
 pub(super) fn program() -> PathBuf {
-    let path = std::env::current_exe().unwrap_or_else(|_| "kwispr-live".into());
+    let path = std::env::current_exe().unwrap_or_else(|_| "kwisprx".into());
     // An update renames a new file into place, and the old one is then "(deleted)".
     match path.to_str().and_then(|p| p.strip_suffix(" (deleted)")) {
         Some(path) => path.into(),
@@ -91,20 +91,20 @@ fn command(text: String) -> Code {
 pub(super) fn claude_command(program: &Path, home: Option<&Path>) -> Code {
     let program = word(program, home);
     command(format!(
-        "claude mcp add --scope user kwispr -- {program} mcp"
+        "claude mcp add --scope user kwisprx -- {program} mcp"
     ))
 }
 
 pub(super) fn codex_command(program: &Path, home: Option<&Path>) -> Code {
     let program = word(program, home);
-    command(format!("codex mcp add kwispr -- {program} mcp"))
+    command(format!("codex mcp add kwisprx -- {program} mcp"))
 }
 
 /// The configuration of other clients; a program reads it, so the path is whole.
 pub(super) fn client_config(program: &Path) -> Code {
     let path = serde_json::Value::from(program.to_string_lossy()).to_string();
     let text = format!(
-        "{{\n  \"mcpServers\": {{\n    \"kwispr\": {{\n      \"command\": {path},\n      \
+        "{{\n  \"mcpServers\": {{\n    \"kwisprx\": {{\n      \"command\": {path},\n      \
          \"args\": [\"mcp\"]\n    }}\n  }}\n}}"
     );
     let mut spans = Vec::new();
@@ -293,19 +293,19 @@ impl Settings {
 mod tests {
     use super::*;
 
-    const PROGRAM: &str = "/home/me/.local/share/kwispr-live/bin/kwispr-live";
+    const PROGRAM: &str = "/home/me/.local/share/kwisprx/bin/kwisprx";
 
     #[test]
     fn a_command_starts_from_home_only_when_a_shell_expands_it() {
         let home = Some(Path::new("/home/me"));
         assert_eq!(
             claude_command(Path::new(PROGRAM), home).text,
-            "claude mcp add --scope user kwispr -- \
-             ~/.local/share/kwispr-live/bin/kwispr-live mcp"
+            "claude mcp add --scope user kwisprx -- \
+             ~/.local/share/kwisprx/bin/kwisprx mcp"
         );
         assert_eq!(
-            codex_command(Path::new("/usr/bin/kwispr-live"), home).text,
-            "codex mcp add kwispr -- /usr/bin/kwispr-live mcp"
+            codex_command(Path::new("/usr/bin/kwisprx"), home).text,
+            "codex mcp add kwisprx -- /usr/bin/kwisprx mcp"
         );
         // Inside quotes `~` would stay as it is.
         assert_eq!(
@@ -320,10 +320,10 @@ mod tests {
 
     #[test]
     fn the_configuration_names_the_whole_path() {
-        for path in [PROGRAM, "/a \"b\": c\\d/kwispr-live"] {
+        for path in [PROGRAM, "/a \"b\": c\\d/kwisprx"] {
             let code = client_config(Path::new(path));
             let config: serde_json::Value = serde_json::from_str(&code.text).unwrap();
-            assert_eq!(config["mcpServers"]["kwispr"]["command"], path);
+            assert_eq!(config["mcpServers"]["kwisprx"]["command"], path);
             assert!(code.text.contains("\"args\": [\"mcp\"]"));
             let keys: Vec<_> = (code.spans.iter())
                 .filter(|(_, ink)| *ink == Ink::Name)
@@ -331,7 +331,7 @@ mod tests {
                 .collect();
             assert_eq!(
                 keys,
-                ["\"mcpServers\"", "\"kwispr\"", "\"command\"", "\"args\""]
+                ["\"mcpServers\"", "\"kwisprx\"", "\"command\"", "\"args\""]
             );
         }
     }

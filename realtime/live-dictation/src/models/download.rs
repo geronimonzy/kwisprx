@@ -449,7 +449,7 @@ impl Worker {
             .get(url)
             .header("Range", format!("bytes={first}-{last}"))
             .header("Accept-Encoding", "identity")
-            .header("User-Agent", "kwispr-live")
+            .header("User-Agent", "kwisprx")
             .call()
             .map_err(|error| {
                 log::warn!("download: {error}");

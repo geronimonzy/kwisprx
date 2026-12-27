@@ -42,7 +42,7 @@ pub enum Kind {
     OpenrouterChat,
 }
 
-/// The `[remote]` table of `live.toml`.
+/// The `[remote]` table of `settings.toml`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Remote {
@@ -50,7 +50,7 @@ pub struct Remote {
     pub enabled: bool,
     /// When the API fails, dictation is recognized on this computer instead.
     pub fallback: bool,
-    /// The server is Kwispr Live: text comes while the key is held.
+    /// The server is kwisprx: text comes while the key is held.
     pub live: bool,
     pub kind: Kind,
     pub url: String,
@@ -308,7 +308,7 @@ pub fn address(url: &str) -> Result<SocketAddr, Error> {
         .ok_or(unknown)
 }
 
-/// What a user may leave out: `ally:19660` is the server of Kwispr Live there.
+/// What a user may leave out: `ally:19660` is the server of kwisprx there.
 pub fn completed(url: &str) -> String {
     if url.is_empty() {
         return String::new();
@@ -393,7 +393,7 @@ impl Remote {
     /// Whether an empty answer means silence and not a failure.
     fn empty_is_silence(&self) -> bool {
         match self.kind {
-            // Kwispr Live says so when nothing was said.
+            // kwisprx says so when nothing was said.
             Kind::OpenaiTranscriptions => self.live || self.is_local_stt(),
             Kind::OpenrouterChat => self.allow_empty,
         }
@@ -442,7 +442,7 @@ impl Remote {
             .unwrap_or_default()
             .as_nanos();
         let boundary = format!(
-            "----kwispr{nanos:x}{:x}",
+            "----kwisprx{nanos:x}{:x}",
             COUNT.fetch_add(1, Ordering::Relaxed)
         );
         let mut body = Vec::with_capacity(audio.len() + 1024);

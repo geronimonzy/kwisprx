@@ -20,7 +20,7 @@ pub const VOICES: &str = "redimnet2-b3";
 pub enum Kind {
     /// ONNX files run by the app itself.
     Gigaam,
-    /// One GGUF file run by `kwispr-engine`.
+    /// One GGUF file run by `kwisprx-engine`.
     Gguf,
 }
 
@@ -149,9 +149,9 @@ impl Catalog {
         Ok(catalog)
     }
 
-    /// The bundled catalogue; `KWISPR_LIVE_CATALOG=file` replaces it, for tests.
+    /// The bundled catalogue; `KWISPRX_CATALOG=file` replaces it, for tests.
     pub fn load() -> Self {
-        if let Some(path) = std::env::var_os("KWISPR_LIVE_CATALOG") {
+        if let Some(path) = std::env::var_os("KWISPRX_CATALOG") {
             match std::fs::read_to_string(&path)
                 .map_err(|e| e.to_string())
                 .and_then(|text| Self::parse(&text))

@@ -78,7 +78,7 @@ pub enum Source {
     Gguf(wire::Load),
     /// Recognizes nothing and only keeps the recording, for the API without a local model.
     Silent,
-    /// A Kwispr Live server on another computer.
+    /// A kwisprx server on another computer.
     Live(crate::live::Server),
 }
 

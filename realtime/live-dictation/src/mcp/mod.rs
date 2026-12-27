@@ -1,4 +1,4 @@
-//! `kwispr-live mcp`: a Model Context Protocol server on stdin and stdout for AI agents, a
+//! `kwisprx mcp`: a Model Context Protocol server on stdin and stdout for AI agents, a
 //! thin client of the app, which it asks over a private socket. It opens no window, loads no model and logs nothing;
 //! stdout carries protocol messages only.
 //!
@@ -30,9 +30,9 @@ const CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 /// Tool calls worked on at once; the app takes no more requests either.
 const CALLS: usize = crate::service::PLACES;
 
-const INSTRUCTIONS: &str = "Speech-to-text on this computer (Kwispr Live). Use transcribe_audio \
+const INSTRUCTIONS: &str = "Speech-to-text on this computer (kwisprx). Use transcribe_audio \
     when you need the words spoken in a local audio or video file. The audio is recognized \
-    on this computer, unless the user has chosen recognition through an API in Kwispr Live \
+    on this computer, unless the user has chosen recognition through an API in kwisprx \
     (or you pass the model `api`): then it is uploaded to that API. It cannot record from a \
     microphone.";
 
@@ -78,7 +78,7 @@ fn response(id: &Value, result: Result<Value, Failure>) -> Value {
 }
 
 fn server_info() -> Value {
-    json!({"name": "kwispr-live", "title": "Kwispr Live", "version": crate::VERSION})
+    json!({"name": "kwisprx", "title": "kwisprx", "version": crate::VERSION})
 }
 
 /// What every result of the modern revision carries.

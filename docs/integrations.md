@@ -47,7 +47,7 @@ with open("speech.wav", "rb") as audio:
 |---|---|
 | `POST /v1/audio/transcriptions` | multipart `file`; optional `model`, `language`, `response_format` (`json`, `text`). Other fields, `prompt` among them, are ignored; streaming is refused |
 | `GET /v1/models` | the installed models, the default first |
-| `GET /v1/live` | text during speech, for [Kwispr Live itself](server.md#your-own-server) |
+| `GET /v1/live` | text during speech, for [kwisprx itself](server.md#your-own-server) |
 | `GET /health` | `{"status":"ok"}` |
 
 - The default model is the full GigaAM-v4 when installed, otherwise the one chosen in the app.
@@ -66,17 +66,17 @@ they name a local model, and the page says that recordings go to its address.
 
 ## AI agents (MCP)
 
-`kwispr-live mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on
+`kwisprx mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on
 stdin and stdout, so that Claude Code, Codex, T3 Code and other agents can turn audio files
 into text. It is a client of the running app over a private socket,
-`$XDG_RUNTIME_DIR/kwispr-live-mcp.sock`, which only this user can open: “MCP for AI agents”
+`$XDG_RUNTIME_DIR/kwisprx-mcp.sock`, which only this user can open: “MCP for AI agents”
 must be on. When the app cannot be reached, the agent is told whether it is closed, running
 with that switch off, or silent. The URL switch and port do not matter to it. It needs no display, loads no model,
 logs nothing and never starts the app or touches the microphone.
 
 The MCP card has a tab for Claude Code, Codex and any other program. For the first two, if
 installed, “Connect” and “Disconnect” change them through their own command lines at user
-scope; an entry named `kwispr` that runs something else is replaced only after a confirmation.
+scope; an entry named `kwisprx` that runs something else is replaced only after a confirmation.
 If it runs this program with wrong arguments, the page names them.
 Sessions already open need a restart. The states are asked for when the page opens.
 
@@ -87,7 +87,7 @@ path. The addresses and the key of the local URL are copied the same way.
 Claude Code:
 
 ```bash
-claude mcp add --scope user kwispr -- ~/.local/share/kwispr-live/bin/kwispr-live mcp
+claude mcp add --scope user kwisprx -- ~/.local/share/kwisprx/bin/kwisprx mcp
 ```
 
 Other clients, in their JSON config (write the full path, `~` is usually not expanded):
@@ -95,8 +95,8 @@ Other clients, in their JSON config (write the full path, `~` is usually not exp
 ```json
 {
   "mcpServers": {
-    "kwispr": {
-      "command": "/home/YOU/.local/share/kwispr-live/bin/kwispr-live",
+    "kwisprx": {
+      "command": "/home/YOU/.local/share/kwisprx/bin/kwisprx",
       "args": ["mcp"]
     }
   }

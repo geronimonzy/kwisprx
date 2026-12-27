@@ -288,9 +288,9 @@ impl Drop for Settings {
     }
 }
 
-/// `KWISPR_LIVE_THEME=light|dark` overrides the system.
+/// `KWISPRX_THEME=light|dark` overrides the system.
 fn is_dark(appearance: WindowAppearance) -> bool {
-    match std::env::var("KWISPR_LIVE_THEME").as_deref() {
+    match std::env::var("KWISPRX_THEME").as_deref() {
         Ok("light") => false,
         Ok("dark") => true,
         _ => matches!(

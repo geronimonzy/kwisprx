@@ -208,7 +208,7 @@ mod tests {
             })
         );
         assert_eq!(
-            check(&words, None, "Kwispr", "!!"),
+            check(&words, None, "kwisprx", "!!"),
             Err(Problem::BadForm("!!".into()))
         );
         // An entry being edited does not clash with itself.
@@ -221,17 +221,17 @@ mod tests {
     #[test]
     fn the_switch_keeps_the_users_words() {
         let mut config = Config {
-            words: vec![word("Kwispr", &["квиспер"])],
+            words: vec![word("kwisprx", &["квиспер"])],
             ..Config::default()
         };
         let raw = "открой пул реквест в квиспер";
         let on = Vocabulary::new(&config);
-        assert_eq!(on.apply(raw), "открой pull request в Kwispr");
+        assert_eq!(on.apply(raw), "открой pull request в kwisprx");
         config.english_terms = false;
         assert!(!on.built_from(&config));
         assert_eq!(
             Vocabulary::new(&config).apply(raw),
-            "открой пул реквест в Kwispr"
+            "открой пул реквест в kwisprx"
         );
     }
 

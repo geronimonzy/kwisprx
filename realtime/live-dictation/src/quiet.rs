@@ -334,7 +334,7 @@ pub struct Quiet {
     done: Receiver<()>,
 }
 
-/// `$XDG_STATE_HOME/kwispr-live/quiet.json`; volumes outlive the session too.
+/// `$XDG_STATE_HOME/kwisprx/quiet.json`; volumes outlive the session too.
 fn file() -> PathBuf {
     config::state_dir().join("quiet.json")
 }

@@ -1,4 +1,4 @@
-//! Connects `kwispr-live mcp` to the AI clients on this computer, through their own command
+//! Connects `kwisprx mcp` to the AI clients on this computer, through their own command
 //! lines at user scope; their files are never touched here. What they print may hold other
 //! servers' settings and secrets, so none of it is logged or put into an error.
 
@@ -20,7 +20,7 @@ use std::os::unix::{fs::PermissionsExt as _, process::CommandExt as _};
 use futures::channel::oneshot;
 
 /// The name of our entry in every client.
-const NAME: &str = "kwispr";
+const NAME: &str = "kwisprx";
 /// For one call of a client, which may start a wrapper, Node and a health check.
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -77,8 +77,8 @@ impl fmt::Display for Error {
         f.write_str(match self {
             Self::Missing => tr("The program is not installed.", "Программа не установлена."),
             Self::Foreign => tr(
-                "The name kwispr is taken by another server.",
-                "Имя kwispr занято другим сервером.",
+                "The name kwisprx is taken by another server.",
+                "Имя kwisprx занято другим сервером.",
             ),
             Self::Timeout => tr(
                 "The program is not responding. Try again.",
@@ -98,7 +98,7 @@ pub struct Entry {
     pub status: Result<Status, Error>,
 }
 
-/// Every client with its state for `program`, the full path of `kwispr-live`.
+/// Every client with its state for `program`, the full path of `kwisprx`.
 pub fn list(program: PathBuf) -> oneshot::Receiver<Vec<Entry>> {
     background(move || Finder::user().list(&program))
 }

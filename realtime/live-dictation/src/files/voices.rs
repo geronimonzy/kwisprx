@@ -74,7 +74,7 @@ impl Store {
 
     /// `voices.json` in the app's data directory.
     pub fn default_path() -> PathBuf {
-        crate::config::data_home().join("kwispr-live/voices.json")
+        crate::config::data_home().join("kwisprx/voices.json")
     }
 
     fn read(&self) -> io::Result<Vec<Person>> {
@@ -304,7 +304,7 @@ mod tests {
 
     fn store(name: &str) -> (Store, PathBuf) {
         let root =
-            std::env::temp_dir().join(format!("kwispr-voices-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("kwisprx-voices-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         (Store::new(root.join("data/voices.json")), root)
     }

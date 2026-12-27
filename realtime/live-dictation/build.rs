@@ -12,5 +12,5 @@ fn main() {
     }
     let version =
         stated.unwrap_or_else(|| std::env::var("CARGO_PKG_VERSION").expect("cargo sets it"));
-    println!("cargo:rustc-env=KWISPR_VERSION={version}");
+    println!("cargo:rustc-env=KWISPRX_VERSION={version}");
 }

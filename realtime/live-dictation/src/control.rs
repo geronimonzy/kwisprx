@@ -1,4 +1,4 @@
-//! Single instance and `kwispr-live ctl`.
+//! Single instance and `kwisprx ctl`.
 
 use std::{
     fs::File,
@@ -94,7 +94,7 @@ pub fn serve(sender: Sender) -> Result<Option<Server>, String> {
 
 pub fn send(command: &str) -> Result<(), String> {
     let mut stream =
-        UnixStream::connect(socket()?).map_err(|_| "kwispr-live is not running".to_string())?;
+        UnixStream::connect(socket()?).map_err(|_| "kwisprx is not running".to_string())?;
     stream
         .set_read_timeout(Some(Duration::from_secs(2)))
         .map_err(|e| e.to_string())?;
@@ -106,6 +106,6 @@ pub fn send(command: &str) -> Result<(), String> {
     if answer.trim() == "ok" {
         Ok(())
     } else {
-        Err("no answer from kwispr-live".into())
+        Err("no answer from kwisprx".into())
     }
 }

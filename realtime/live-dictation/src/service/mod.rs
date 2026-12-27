@@ -79,7 +79,7 @@ impl std::fmt::Display for Error {
             Self::UnknownModel(id) => write!(f, "unknown model {id:?}; see GET /v1/models"),
             Self::NotInstalled(id) => write!(
                 f,
-                "model {id:?} is not installed; download it in the settings of Kwispr Live"
+                "model {id:?} is not installed; download it in the settings of kwisprx"
             ),
             Self::NoModel => write!(f, "no speech model is installed"),
             Self::Language(model) => write!(f, "model {model:?} does not recognize this language"),
@@ -598,7 +598,7 @@ fn hold<'a>(
             Error::Load(match e {
                 LoadError::NoEngine(_) => "the recognition engine is not installed".into(),
                 LoadError::NoMemory(_) => "not enough memory".into(),
-                LoadError::Failed(_) => "see the log of Kwispr Live".into(),
+                LoadError::Failed(_) => "see the log of kwisprx".into(),
             })
         })?;
         *held = Some((spec.clone(), session));

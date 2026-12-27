@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=Kwispr Live
+Name=kwisprx
 Comment=Voice dictation
 Comment[ru]=Диктовка голосом
-Icon=kwispr-live
+Icon=kwisprx
 Exec="@BIN@" --settings
 Terminal=false
 Categories=Utility;Accessibility;
 Keywords=dictation;voice;speech;
 Keywords[ru]=диктовка;голос;речь;
 StartupNotify=false
-StartupWMClass=org.kwispr.Live
+StartupWMClass=io.github.geronimonzy.kwisprx

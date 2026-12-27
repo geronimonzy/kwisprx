@@ -1,5 +1,5 @@
 # Builds live dictation for Windows and installs it for this user: the app, the speech engine and
-# the ONNX Runtime library, under %LOCALAPPDATA%\kwispr-live, plus a Start menu shortcut. With
+# the ONNX Runtime library, under %LOCALAPPDATA%\kwisprx, plus a Start menu shortcut. With
 # -Package it installs nothing and writes a zip that runs from any folder.
 # No autostart: that is a switch in the settings window. Models are downloaded in the app.
 #
@@ -14,7 +14,7 @@ param([string]$Package, [string]$Model, [string]$OrtZip)
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path $PSScriptRoot
-$dest = Join-Path $env:LOCALAPPDATA 'kwispr-live'
+$dest = Join-Path $env:LOCALAPPDATA 'kwisprx'
 $rust = '1.100.1'  # GPUI needs at least 1.100
 $ort = 'onnxruntime-win-x64-1.32.0'
 $ortSum = 'aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127'
@@ -28,9 +28,9 @@ function Build {
     if ($LASTEXITCODE) { throw 'the build failed' }
 }
 
-if (-not $Package -and (Get-Process kwispr-live -ErrorAction SilentlyContinue |
-        Where-Object Path -eq "$dest\bin\kwispr-live.exe")) {
-    throw 'Kwispr Live is running: quit it from its tray icon first'
+if (-not $Package -and (Get-Process kwisprx -ErrorAction SilentlyContinue |
+        Where-Object Path -eq "$dest\bin\kwisprx.exe")) {
+    throw 'kwisprx is running: quit it from its tray icon first'
 }
 
 $parts = @()
@@ -52,14 +52,14 @@ try {
     Build
     # Separately, so that the app itself is built without the native libraries.
     $env:TRANSCRIBE_DIR = $engine
-    Build -p speech-core --features transcribe-cpp --bin kwispr-engine
+    Build -p speech-core --features transcribe-cpp --bin kwisprx-engine
 } finally {
     $env:TRANSCRIBE_DIR = $null
     Pop-Location
 }
 
-$temporary = Join-Path $env:TEMP "kwispr-live-$PID"
-$stage = "$temporary\kwispr-live"
+$temporary = Join-Path $env:TEMP "kwisprx-$PID"
+$stage = "$temporary\kwisprx"
 New-Item -ItemType Directory "$stage\bin", "$stage\lib\engine" | Out-Null
 try {
     if (-not $OrtZip) {
@@ -71,7 +71,7 @@ try {
     Check $OrtZip $ortSum
     Expand-Archive $OrtZip $temporary
 
-    Copy-Item "$target\release\kwispr-live.exe", "$target\release\kwispr-engine.exe",
+    Copy-Item "$target\release\kwisprx.exe", "$target\release\kwisprx-engine.exe",
         "$temporary\$ort\lib\onnxruntime.dll" "$stage\bin"
     Copy-Item "$target\release\engine-lib\*.dll" "$stage\lib\engine"
     # The C++ runtime beside the programs, for computers that lack it.
@@ -94,7 +94,7 @@ try {
     Copy-Item "$cpp\THIRD-PARTY-LICENSES.md" "$stage\NOTICE-transcribe-cpp.md"
     # The licences of the Rust libraries: who made what, then each text once.
     $libraries = $packages | Where-Object source | Sort-Object name, version
-    $notice = [Text.StringBuilder]::new("Kwispr Live contains these libraries.`n`n")
+    $notice = [Text.StringBuilder]::new("kwisprx contains these libraries.`n`n")
     $texts = [ordered]@{}
     foreach ($library in $libraries) {
         [void]$notice.Append("$($library.name) $($library.version): $($library.license); " +
@@ -115,7 +115,7 @@ try {
         # Not Compress-Archive: Windows PowerShell writes paths that other systems cannot read.
         $Package = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Package)
         if (Test-Path $Package) { Remove-Item $Package }
-        & "$env:SystemRoot\System32\tar.exe" -a -c -f $Package -C $temporary kwispr-live
+        & "$env:SystemRoot\System32\tar.exe" -a -c -f $Package -C $temporary kwisprx
         if ($LASTEXITCODE) { throw 'the zip could not be written' }
         Write-Host "wrote $Package"
         return
@@ -128,9 +128,9 @@ try {
 } finally { Remove-Item -Recurse -Force $temporary }
 
 $shell = New-Object -ComObject WScript.Shell
-$shortcut = $shell.CreateShortcut((Join-Path $shell.SpecialFolders.Item('Programs') 'Kwispr Live.lnk'))
-$shortcut.TargetPath = "$dest\bin\kwispr-live.exe"
+$shortcut = $shell.CreateShortcut((Join-Path $shell.SpecialFolders.Item('Programs') 'kwisprx.lnk'))
+$shortcut.TargetPath = "$dest\bin\kwisprx.exe"
 $shortcut.Arguments = '--settings'
 $shortcut.Save()
 
-Write-Host "installed; start `"Kwispr Live`" from the Start menu or run $dest\bin\kwispr-live.exe"
+Write-Host "installed; start `"kwisprx`" from the Start menu or run $dest\bin\kwisprx.exe"

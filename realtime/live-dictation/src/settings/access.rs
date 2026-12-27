@@ -72,23 +72,23 @@ fn client_button(kind: &str, client: Client) -> String {
 fn other(command: Option<&str>, arguments: Option<&str>) -> String {
     match (command, arguments) {
         (_, Some("")) => tr(
-            "The kwispr entry is wrong: the command does not end in “mcp”",
-            "Ошибка в настройке kwispr: в конце команды нет «mcp»",
+            "The kwisprx entry is wrong: the command does not end in “mcp”",
+            "Ошибка в настройке kwisprx: в конце команды нет «mcp»",
         )
         .into(),
         (_, Some(wrong)) => {
             trf!(
-                "The kwispr entry is wrong: the command ends in “{wrong}” instead of “mcp”",
-                "Ошибка в настройке kwispr: «{wrong}» вместо «mcp» в конце команды"
+                "The kwisprx entry is wrong: the command ends in “{wrong}” instead of “mcp”",
+                "Ошибка в настройке kwisprx: «{wrong}» вместо «mcp» в конце команды"
             )
         }
         (Some(command), None) => trf!(
-            "kwispr is already set to something else: {command}",
-            "kwispr уже настроен на другое: {command}"
+            "kwisprx is already set to something else: {command}",
+            "kwisprx уже настроен на другое: {command}"
         ),
         (None, None) => tr(
-            "kwispr is already set to something else",
-            "kwispr уже настроен на другое",
+            "kwisprx is already set to something else",
+            "kwisprx уже настроен на другое",
         )
         .into(),
     }
@@ -817,8 +817,8 @@ impl Settings {
         div().flex().flex_col().gap(px(6.)).child(row).child(note(
             colors.text,
             trf!(
-                "Replace the kwispr entry in {}? The previous one will be lost.",
-                "Заменить настройку kwispr в {}? Прежняя пропадёт.",
+                "Replace the kwisprx entry in {}? The previous one will be lost.",
+                "Заменить настройку kwisprx в {}? Прежняя пропадёт.",
                 client.name()
             ),
         ))

@@ -1,12 +1,12 @@
 //! Names shared by everything that has to be unique per running app.
-//! `KWISPR_LIVE_INSTANCE=name` gives a second copy its own lock, socket,
+//! `KWISPRX_INSTANCE=name` gives a second copy its own lock, socket,
 //! hotkey component, application id and autostart entry, so that a test copy
 //! can run next to the installed one.
 
 use std::sync::LazyLock;
 
 static SUFFIX: LazyLock<String> = LazyLock::new(|| {
-    std::env::var("KWISPR_LIVE_INSTANCE")
+    std::env::var("KWISPRX_INSTANCE")
         .unwrap_or_default()
         .chars()
         .filter(char::is_ascii_alphanumeric)
@@ -23,14 +23,14 @@ fn suffixed(base: &str, separator: char) -> String {
 
 /// Lock, socket, hotkey component and tray id.
 pub fn name() -> String {
-    suffixed("kwispr-live", '-')
+    suffixed("kwisprx", '-')
 }
 
 /// Wayland app id; also the base name of the desktop files.
 pub fn app_id() -> String {
-    suffixed("org.kwispr.Live", '.')
+    suffixed("io.github.geronimonzy.kwisprx", '.')
 }
 
 pub fn title() -> String {
-    suffixed("Kwispr Live", ' ')
+    suffixed("kwisprx", ' ')
 }

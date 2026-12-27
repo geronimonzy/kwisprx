@@ -1,4 +1,4 @@
-//! `kwispr-engine`: one GGUF model behind the frames of `speech_core::wire` on stdin and
+//! `kwisprx-engine`: one GGUF model behind the frames of `speech_core::wire` on stdin and
 //! stdout. It leaves when stdin closes. Native libraries log to stderr.
 
 use std::io::{self, BufReader, Write};

@@ -38,7 +38,7 @@ impl Capture {
             "--channels=1",
             "--format=float32le",
             "--latency-msec=20",
-            "--client-name=Kwispr Live",
+            "--client-name=kwisprx",
         ]);
         if !device.is_empty() {
             command.arg(format!("--device={device}"));

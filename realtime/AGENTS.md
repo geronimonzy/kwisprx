@@ -1,10 +1,10 @@
 # Agent instructions for `realtime/`
 
-`kwispr-live`, the live dictation app for Windows and for KDE Plasma on Wayland, in a Cargo workspace of its own. The root `AGENTS.md` applies too.
+`kwisprx`, the live dictation app for Windows and for KDE Plasma on Wayland, in a Cargo workspace of its own. The root `AGENTS.md` applies too.
 
 | Crate | What it is |
 |---|---|
-| `speech-core` | One streaming interface for all models, and the `kwispr-engine` child process for GGUF models. Read its [README](speech-core/README.md) |
+| `speech-core` | One streaming interface for all models, and the `kwisprx-engine` child process for GGUF models. Read its [README](speech-core/README.md) |
 | `text-cleanup` | Fillers, profanity and English terms. Read its [README](text-cleanup/README.md) |
 | `live-dictation` | The app: overlay, hotkey, tray, settings, models, pasting. Its documentation is in [`docs/`](../docs) |
 
@@ -12,7 +12,7 @@
 - Every text the user sees is written in English and Russian side by side with `tr` or `trf!` (`live-dictation/src/lang.rs`). English is the default, and the tests expect it.
 - Windows twins of a module are in `live-dictation/src/win/`.
 - `transcribe-cpp` comes from crates.io and links to the official build that `scripts/fetch-engine.sh` downloads.
-- `live-dictation/catalog.json` is this app's own catalogue. Pin every model by revision, size and SHA-256. The GGUF models folder is shared with the older Kwispr, so never change or delete files there from tests.
+- `live-dictation/catalog.json` is this app's own catalogue. Pin every model by revision, size and SHA-256. Never change or delete the models of the user from tests.
 - Users never see the config file: every setting belongs in the settings window, and older configs must keep loading. A new one goes into `docs/configuration.md` too.
 
 ## Checks
@@ -28,7 +28,7 @@ cd realtime
 ./build-in-podman.sh fmt --check
 ```
 
-Parallel builds need separate caches: set `KWISPR_GPUI_CACHE` to another directory.
+Parallel builds need separate caches: set `KWISPRX_GPUI_CACHE` to another directory.
 
 ## Testing on someone's desktop
 

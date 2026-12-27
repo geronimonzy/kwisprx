@@ -1,5 +1,5 @@
-//! Live text from a Kwispr Live server on another machine. `GET /v1/live` with
-//! `Upgrade: kwispr-live` turns the connection into the frames of [`speech_core::wire`]:
+//! Live text from a kwisprx server on another machine. `GET /v1/live` with
+//! `Upgrade: kwisprx` turns the connection into the frames of [`speech_core::wire`]:
 //! `PUSH` with samples and `FINISH`, each answered by `OK` with events or `FAILED`.
 //! One connection serves one dictation.
 //!
@@ -22,7 +22,7 @@ use speech_core::{Event, StreamingSession, wire};
 
 use crate::remote::{Kind, Remote};
 
-pub const PROTOCOL: &str = "kwispr-live";
+pub const PROTOCOL: &str = "kwisprx";
 /// The largest frame of sound: 4 s, more than a client sends at once.
 pub const FRAME: usize = 4 * 4 * speech_core::SAMPLE_RATE as usize;
 const CONNECT: Duration = Duration::from_secs(4);
@@ -93,7 +93,7 @@ impl Server {
         while !head.ends_with(b"\r\n\r\n") {
             let mut byte = [0];
             if head.len() >= HEAD || stream.read(&mut byte).map_err(text)? == 0 {
-                return Err("not an answer of Kwispr Live".into());
+                return Err("not an answer of kwisprx".into());
             }
             head.push(byte[0]);
         }
@@ -112,8 +112,8 @@ impl Server {
         let bearer = (!self.key.is_empty()).then(|| format!("Bearer {}", self.key));
         for (name, value) in [
             ("Authorization", bearer.as_deref().unwrap_or_default()),
-            ("X-Kwispr-Model", &self.model),
-            ("X-Kwispr-Language", &self.language),
+            ("X-Kwisprx-Model", &self.model),
+            ("X-Kwisprx-Language", &self.language),
         ] {
             if value.chars().any(char::is_control) {
                 return Err(format!("{name} cannot be sent"));
@@ -361,19 +361,19 @@ mod tests {
         assert!(server.request(([127, 0, 0, 1], 1).into()).is_err());
     }
 
-    /// `KWISPR_TEST_URL`, `KWISPR_TEST_KEY` and `KWISPR_TEST_WAV` (16 kHz mono PCM16).
+    /// `KWISPRX_TEST_URL`, `KWISPRX_TEST_KEY` and `KWISPRX_TEST_WAV` (16 kHz mono PCM16).
     #[test]
-    #[ignore = "needs a running `kwispr-live serve`"]
+    #[ignore = "needs a running `kwisprx serve`"]
     fn a_real_server_gives_text_during_speech() {
         let get = |name: &str| std::env::var(name).unwrap();
         let remote = Remote {
             enabled: true,
             live: true,
-            url: get("KWISPR_TEST_URL"),
-            api_key: get("KWISPR_TEST_KEY"),
+            url: get("KWISPRX_TEST_URL"),
+            api_key: get("KWISPRX_TEST_KEY"),
             ..Remote::default()
         };
-        let wav = std::fs::read(get("KWISPR_TEST_WAV")).unwrap();
+        let wav = std::fs::read(get("KWISPRX_TEST_WAV")).unwrap();
         let samples: Vec<f32> = (wav[44..].as_chunks().0.iter())
             .map(|s| f32::from(i16::from_le_bytes(*s)) / 32768.0)
             .collect();

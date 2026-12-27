@@ -220,7 +220,7 @@ fn answers_socket(path: &Path) -> bool {
 }
 
 fn socket(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("kwispr-{}-{name}.sock", std::process::id()))
+    std::env::temp_dir().join(format!("kwisprx-{}-{name}.sock", std::process::id()))
 }
 
 #[test]
@@ -397,7 +397,7 @@ fn live_text_needs_the_upgrade() {
     assert_eq!(get(server.port, "/v1/live", host).0, 400);
     let other = format!("{host}Upgrade: websocket\r\n");
     assert_eq!(get(server.port, "/v1/live", &other).0, 400);
-    let page = format!("{host}Upgrade: kwispr-live\r\nOrigin: https://example.com\r\n");
+    let page = format!("{host}Upgrade: kwisprx\r\nOrigin: https://example.com\r\n");
     assert_eq!(get(server.port, "/v1/live", &page).0, 403);
     assert_eq!(rig.loads.try_iter().count(), 0);
 }

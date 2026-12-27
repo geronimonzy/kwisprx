@@ -26,7 +26,7 @@ impl Drop for Client {
 
 /// An MCP server without ffmpeg that looks for the app at `Client::socket`.
 fn client(name: &str) -> Client {
-    let directory = std::env::temp_dir().join(format!("kwispr-mcp-{}-{name}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("kwisprx-mcp-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let setup = Setup::without_ffmpeg(directory.join("app.sock"), directory.join("control.sock"));
     let (requests, input) = pipe().unwrap();

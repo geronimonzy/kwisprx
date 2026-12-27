@@ -32,7 +32,7 @@ const TICK: Duration = Duration::from_millis(100);
 const HEARTBEAT: Duration = Duration::from_secs(10);
 /// How long a full queue of the app is waited out.
 const PATIENCE: Duration = Duration::from_secs(10 * 60);
-const BOUNDARY: &str = "kwispr-mcp-4f1d9a7c2b8e4e0a9d6c3b5a7e1f0c28";
+const BOUNDARY: &str = "kwisprx-mcp-4f1d9a7c2b8e4e0a9d6c3b5a7e1f0c28";
 
 pub struct Setup {
     /// The private socket of the app, there only while its MCP switch is on.
@@ -90,9 +90,9 @@ pub fn list() -> Value {
                 meeting recording, podcast, screen capture) into text. Use it whenever you need \
                 the words said in a file on this computer. Returns the whole transcript as plain \
                 text, without timestamps or speaker names. Recognition runs on this computer, \
-                unless the user has chosen recognition through an API in Kwispr Live: then the \
+                unless the user has chosen recognition through an API in kwisprx: then the \
                 audio is uploaded to that API, and list_models shows `api` as the default. \
-                Long files are handled; they can take minutes. Needs the Kwispr Live app running with “MCP for AI agents” \
+                Long files are handled; they can take minutes. Needs the kwisprx app running with “MCP for AI agents” \
                 switched on. The default model recognizes the language the user speaks; list_models shows the others. \
                 It cannot record from a microphone.",
             "inputSchema": {
@@ -165,7 +165,7 @@ pub fn call(
             let models = api.models()?;
             Ok(vec![match models.split_first() {
                 None => "No speech model is installed. Ask the user to download one in the \
-                         settings of Kwispr Live."
+                         settings of kwisprx."
                     .into(),
                 Some((default, others)) => {
                     let mut list = format!("Installed speech models:\n- {default} (default)");
@@ -419,13 +419,13 @@ struct Api {
     control: Option<PathBuf>,
 }
 
-const NOT_RUNNING: &str = "Kwispr Live is not running. Ask the user to start it, then try again.";
-const SWITCHED_OFF: &str = "Kwispr Live is running, but its access for AI agents is off. Ask the \
-                            user to open “Access for programs” in the Kwispr Live window and \
+const NOT_RUNNING: &str = "kwisprx is not running. Ask the user to start it, then try again.";
+const SWITCHED_OFF: &str = "kwisprx is running, but its access for AI agents is off. Ask the \
+                            user to open “Access for programs” in the kwisprx window and \
                             switch on “MCP for AI agents”, then try again.";
-const SILENT: &str = "Kwispr Live is running, but it did not answer. Try again; if that does not \
+const SILENT: &str = "kwisprx is running, but it did not answer. Try again; if that does not \
                       help, ask the user to restart it.";
-const LOST: &str = "the connection to Kwispr Live was lost.";
+const LOST: &str = "the connection to kwisprx was lost.";
 /// For one answer: the longest part takes far less.
 const ANSWER: Duration = Duration::from_secs(30 * 60);
 
@@ -434,7 +434,7 @@ impl Api {
     fn reach(setup: &Setup) -> Result<Arc<Self>, String> {
         let api = Self {
             socket: (setup.socket.clone())
-                .ok_or("XDG_RUNTIME_DIR is not set, so Kwispr Live cannot be found")?,
+                .ok_or("XDG_RUNTIME_DIR is not set, so kwisprx cannot be found")?,
             control: setup.control.clone(),
         };
         let healthy = api
@@ -579,7 +579,7 @@ impl Api {
                     Ok(response) => break response?,
                     Err(mpsc::RecvTimeoutError::Timeout) => wait(beat)?,
                     Err(mpsc::RecvTimeoutError::Disconnected) => {
-                        return Err("the request to Kwispr Live failed".into());
+                        return Err("the request to kwisprx failed".into());
                     }
                 }
             };
@@ -588,7 +588,7 @@ impl Api {
                     return body["text"]
                         .as_str()
                         .map(|t| t.trim().to_owned())
-                        .ok_or_else(|| "Kwispr Live answered without a text".into());
+                        .ok_or_else(|| "kwisprx answered without a text".into());
                 }
                 429 if started.elapsed() < PATIENCE => {
                     for _ in 0..20 {
@@ -605,8 +605,8 @@ impl Api {
 /// The API's own words about an error.
 fn said(status: u16, body: &Value) -> String {
     match body["error"]["message"].as_str() {
-        Some(message) => format!("Kwispr Live: {message}"),
-        None => format!("Kwispr Live answered with status {status}"),
+        Some(message) => format!("kwisprx: {message}"),
+        None => format!("kwisprx answered with status {status}"),
     }
 }
 
@@ -642,7 +642,7 @@ mod tests {
 
     #[test]
     fn a_cut_wav_is_noticed() {
-        let path = std::env::temp_dir().join(format!("kwispr-cut-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("kwisprx-cut-{}", std::process::id()));
         for (length, cut) in [(244, false), (200, true)] {
             std::fs::write(&path, &wav(&[0.0; 100])[..length]).unwrap();
             assert_eq!(cut_short(&mut File::open(&path).unwrap()).unwrap(), cut);

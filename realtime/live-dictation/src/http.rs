@@ -255,7 +255,7 @@ impl Drop for Private {
     }
 }
 
-/// Where `kwispr-live mcp` finds the app; `None` without a runtime directory.
+/// Where `kwisprx mcp` finds the app; `None` without a runtime directory.
 pub fn socket_path() -> Option<PathBuf> {
     crate::config::runtime_home().map(|dir| dir.join(format!("{}-mcp.sock", instance::name())))
 }
@@ -697,7 +697,7 @@ fn check_source(
             .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
             .map(|(_, given)| given.trim());
         if !given.is_some_and(|given| key.is_some_and(|key| lan::same(given, key))) {
-            let why = "send the key of Kwispr Live as `Authorization: Bearer KEY`";
+            let why = "send the key of kwisprx as `Authorization: Bearer KEY`";
             return Err(error(401, "invalid_api_key", why));
         }
     }
@@ -757,7 +757,7 @@ fn handle(
             let data: Vec<_> = service
                 .ids()
                 .iter()
-                .map(|id| json!({"id": id, "object": "model", "created": 0, "owned_by": "kwispr"}))
+                .map(|id| json!({"id": id, "object": "model", "created": 0, "owned_by": "kwisprx"}))
                 .collect();
             Ok(answer(json!({"object": "list", "data": data})))
         }
@@ -784,7 +784,7 @@ fn live_text(
         return Err(bad(format!("send `Upgrade: {}`", live::PROTOCOL)));
     }
     let mut dictation = service
-        .live(head.get("x-kwispr-model"), head.get("x-kwispr-language"))
+        .live(head.get("x-kwisprx-model"), head.get("x-kwisprx-language"))
         .map_err(|e| refused(&e))?;
     let done = Response {
         status: SWITCHED,

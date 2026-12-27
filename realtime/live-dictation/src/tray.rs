@@ -17,21 +17,18 @@ use crate::{
 };
 
 const ICONS: [(&str, &str); 4] = [
+    ("kwisprx-tray", include_str!("../assets/kwisprx-tray.svg")),
     (
-        "kwispr-live-tray",
-        include_str!("../assets/kwispr-live-tray.svg"),
+        "kwisprx-tray-recording",
+        include_str!("../assets/kwisprx-tray-recording.svg"),
     ),
     (
-        "kwispr-live-tray-recording",
-        include_str!("../assets/kwispr-live-tray-recording.svg"),
+        "kwisprx-tray-busy",
+        include_str!("../assets/kwisprx-tray-busy.svg"),
     ),
     (
-        "kwispr-live-tray-busy",
-        include_str!("../assets/kwispr-live-tray-busy.svg"),
-    ),
-    (
-        "kwispr-live-tray-error",
-        include_str!("../assets/kwispr-live-tray-error.svg"),
+        "kwisprx-tray-error",
+        include_str!("../assets/kwisprx-tray-error.svg"),
     ),
 ];
 

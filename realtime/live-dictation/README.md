@@ -1,6 +1,6 @@
 # live-dictation
 
-The app, `kwispr-live`: overlay, hotkey, tray, settings, models, pasting, and the server for other
+The app, `kwisprx`: overlay, hotkey, tray, settings, models, pasting, and the server for other
 computers. Its documentation is in [`docs/`](../../docs):
 
 - [Using it](../../docs/guide.md)

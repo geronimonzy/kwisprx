@@ -1,4 +1,4 @@
-//! A [`StreamingSession`] whose model lives in a `kwispr-engine` child process. Dropping the
+//! A [`StreamingSession`] whose model lives in a `kwisprx-engine` child process. Dropping the
 //! session ends the process, which returns every byte of its memory, on the device too; a
 //! native crash loses one dictation and not the caller.
 
@@ -48,13 +48,13 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// `kwispr-engine` next to `executable`, with its libraries in `../lib/engine` when
+    /// `kwisprx-engine` next to `executable`, with its libraries in `../lib/engine` when
     /// installed there and beside it in a build directory.
     pub fn beside(executable: &Path) -> Self {
         let dir = executable.parent().unwrap_or(Path::new("."));
         let installed = dir.join("../lib/engine");
         Self {
-            program: dir.join(format!("kwispr-engine{}", std::env::consts::EXE_SUFFIX)),
+            program: dir.join(format!("kwisprx-engine{}", std::env::consts::EXE_SUFFIX)),
             libraries: Some(if installed.is_dir() {
                 installed
             } else {
@@ -370,8 +370,8 @@ mod tests {
 
     #[test]
     fn a_missing_engine_is_reported_and_not_started() {
-        let engine = Engine::beside(Path::new("/nonexistent/bin/kwispr-live"));
-        let name = format!("kwispr-engine{}", std::env::consts::EXE_SUFFIX);
+        let engine = Engine::beside(Path::new("/nonexistent/bin/kwisprx"));
+        let name = format!("kwisprx-engine{}", std::env::consts::EXE_SUFFIX);
         assert_eq!(engine.program, Path::new("/nonexistent/bin").join(name));
         let request = wire::Load {
             model: "m".into(),

@@ -574,7 +574,7 @@ mod tests {
 
     #[test]
     fn only_untouched_files_are_rewritten() {
-        let root = std::env::temp_dir().join(format!("kwispr-rewrite-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("kwisprx-rewrite-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let vocabulary = Vocabulary::new(&Config::default());
         let mut phrases = Vec::new();
@@ -597,7 +597,7 @@ mod tests {
 
     #[test]
     fn nothing_is_overwritten() {
-        let root = std::env::temp_dir().join(format!("kwispr-save-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("kwisprx-save-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let vocabulary = Vocabulary::new(&Config::default());
         let (first, _) = save(&root, "call.mkv", "m", &sample(), &[], &vocabulary).unwrap();
@@ -614,7 +614,7 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn the_documents_folder_follows_xdg() {
-        let dir = std::env::temp_dir().join(format!("kwispr-xdg-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kwisprx-xdg-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let home = Path::new("/home/u");
         assert_eq!(documents(home, &dir), home.join("Documents"));
