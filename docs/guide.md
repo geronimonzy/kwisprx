@@ -33,20 +33,28 @@ corner. Release it, and the cleaned text is pasted into the focused field.
 
 One window, drawn without a system title bar: drag it by the top strip, resize it by its
 edges, Esc or the cross closes it (the app stays in the tray). Tab, Shift+Tab, Space, Enter
-and the arrows (menus, the tail slider) work everywhere.
+and the arrows (menus, sliders) work everywhere.
 
-- The stage: the hotkey as a keycap that sinks when the real key is pressed (click it to
-  capture a new one), the mode, and the overlay typing a sample that goes through the same
-  cleaner as your dictations. A dictation made while this window has the focus is shown
-  there and pasted nowhere.
-- Microphone (monitors of outputs are not listed) with a 5 s check that stores nothing;
-  paste method and recording tail; filler and profanity cleaning; for Russian, English terms in
-  Latin; “My words”; the language you speak, the language of the app, and start at sign-in.
-- “My words”: the user's own words, each with how to write it and, optionally, how it is
-  heard, and a “Test” line that converts a typed phrase exactly as dictation would.
-- “History”: see [below](#history).
-- “The model”: the model in use and “Change”, which slides to the models page. The arrow or Esc
-  returns. Below it, with GigaAM-v4, the second pass switch.
+The first view has only what a dictation needs:
+
+- The hotkey as a keycap that sinks when the real key is pressed (click it to capture a new
+  one), the mode, and the overlay typing a sample that goes through the same cleaner as your
+  dictations. A dictation made while this window has the focus is shown there and pasted nowhere.
+- “I speak”, the language you dictate in.
+- “Microphone” (monitors of outputs are not listed), with a 5 s check that stores nothing.
+- “Model”: the one in use. A click on it slides to the models page; the arrow or Esc returns.
+
+Below are the ways to [files](#audio-and-video-files) (they can also be dropped anywhere on the
+view), to the [history](#history) and to “More settings”, which carries a dot when something
+switched on there does not work:
+
+- Recording and pasting: the paste method, how long recording goes on after the release, and how
+  much quieter other sounds are.
+- Text: filler words, swearing, for Russian English terms in Latin, and “My words”: the user's
+  own words, each with how to write it and, optionally, how it is heard, and a “Test” line that
+  converts a typed phrase exactly as dictation would.
+- Model: where models run and, with GigaAM-v4, the second pass.
+- App: its language, its theme (as the system, light or dark), start at sign-in, and [access for programs](integrations.md).
 
 Every choice applies at once, or right after the running dictation, and is saved. If the saved
 settings cannot be read, the window says so and offers to reset them, keeping a `.bak` copy.
@@ -57,7 +65,7 @@ A combination that another program owns never reaches the window: nothing happen
 default XKB layout `F13`..`F18` arrive as other keys (`XF86Tools`, `XF86Launch5`..`9`), so
 they cannot be captured, and `hotkey = "F18"` in the file registers but never fires.
 
-The window follows the system's light or dark scheme and the KDE animation speed (0 turns
+Unless a theme is chosen, the window follows the system's light or dark scheme. It follows the KDE animation speed (0 turns
 motion off). The stage stops 3 s after the window loses focus.
 
 The text fields are the app's own (GPUI has none): typing in any layout, composing, selection,
@@ -85,7 +93,7 @@ never kept.
 
 ## Models
 
-“I speak” on the main view and on the models page picks the
+“I speak” on the first view and on the models page picks the
 language: the models suggested for it come first, the ones that do not know it are
 folded away, and GGUF models are asked for it. “Several languages” leaves it to the model. After a
 change of language an installed model that knows it takes over from one that does not.
@@ -161,7 +169,7 @@ and records the new one; cancelling then discards the phrase.
 
 ## Audio and video files
 
-“Transcribe a file…” in the tray, “Audio and video to text” in the window, or
+“Transcribe a file…” in the tray, “Transcribe a file” in the window, or
 `kwisprx --transcribe FILE…`. Files come from the system dialog or by dropping them on the
 page. They are transcribed one at a time with the model that answers other programs, or another
 installed one; dictation goes first. A file with several sound tracks asks which (from 1).

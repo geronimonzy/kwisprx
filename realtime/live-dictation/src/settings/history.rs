@@ -1,7 +1,6 @@
 //! The page of what was recognized before: a click on a text copies it.
 
 use crate::lang::tr;
-use crate::trf;
 use gpui::{ClipboardItem, Role};
 
 use super::*;
@@ -52,30 +51,7 @@ fn beginning(text: &str) -> String {
     out
 }
 
-/// `today at 14:05`.
-fn moment(at: u64, now: u64) -> String {
-    trf!(
-        "{} at {}",
-        "{} в {}",
-        if crate::lang::russian() {
-            day(at, now).to_lowercase()
-        } else {
-            day(at, now)
-        },
-        time(at)
-    )
-}
-
 impl Settings {
-    /// What the main page says about the history.
-    pub(super) fn history_line(&self) -> String {
-        match self.state.history.last() {
-            Some(entry) => trf!("Latest: {}", "Последняя — {}", moment(entry.at, now())),
-            None if self.state.config.history => tr("Nothing yet", "Пока пусто").into(),
-            None => tr("Off", "Выключена").into(),
-        }
-    }
-
     pub(super) fn keep_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.history.clearing = false;
         let handle = self.handle(&"history-clear".into(), cx);

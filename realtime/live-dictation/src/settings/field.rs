@@ -12,7 +12,7 @@ use gpui::{
     point, px, relative, size,
 };
 
-use super::is_dark;
+use crate::theme::is_dark;
 use crate::{
     lang::tr,
     theme::{self, faded},

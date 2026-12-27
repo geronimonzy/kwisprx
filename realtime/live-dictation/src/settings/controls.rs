@@ -1,10 +1,10 @@
-//! The groups under the stage and the controls they are made of. Everything
+//! The choices under the stage and the controls all pages are made of. Everything
 //! that can be clicked is a tab stop, and Space or Enter click it.
 
 use super::*;
 use crate::lang::{decimal, tr};
+use crate::spoken;
 use crate::trf;
-use crate::{lang::Interface, spoken};
 use gpui::{
     ElementId, MouseDownEvent, MouseMoveEvent, MouseUpEvent, anchored, canvas, deferred, fill,
 };
@@ -12,7 +12,7 @@ use gpui::{
 /// A focus ring that shows only for the keyboard and costs no layout.
 const RING: f32 = 2.;
 /// A longer menu scrolls.
-const MENU_HEIGHT: f32 = 380.;
+const MENU_HEIGHT: f32 = 300.;
 
 impl Menu {
     pub(super) fn id(self) -> &'static str {
@@ -28,7 +28,7 @@ impl Menu {
     }
 }
 
-fn paste_choices() -> Vec<(PasteMethod, &'static str)> {
+pub(super) fn paste_choices() -> Vec<(PasteMethod, &'static str)> {
     let clipboard = (
         PasteMethod::None,
         tr("Clipboard only", "Только в буфер обмена"),
@@ -74,7 +74,10 @@ impl Slide {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Tail => tr("Extra recording", "Хвост записи"),
+            Self::Tail => tr(
+                "Keep recording after release",
+                "Дописывать после отпускания",
+            ),
             Self::Quiet => tr("Lower other sounds", "Приглушать звук"),
         }
     }
@@ -149,6 +152,23 @@ pub(super) fn line(label: &'static str, control: impl IntoElement) -> gpui::Div 
     row()
         .child(div().whitespace_nowrap().child(label))
         .child(control)
+}
+
+/// The label of a row with a line under it that says more; a control may follow.
+pub(super) fn explained(
+    label: &'static str,
+    line: impl Into<SharedString>,
+    color: gpui::Rgba,
+) -> gpui::Div {
+    row().h_auto().min_h(px(ROW)).py(px(4.)).child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(label)
+            .child(small(color, line)),
+    )
 }
 
 /// Two cells of a full-width card. Their edges are those of what stands in the two
@@ -458,19 +478,9 @@ impl Settings {
                 .child(div().flex_1().min_w_0().truncate().child(label));
             list = list.child(item);
         }
-        // Laid out in an empty box of its own, so that it opens beside the button: above
-        // the one at the bottom of the window, below the others.
-        let above = matches!(menu, Menu::Compute | Menu::Spoken);
-        let floating = anchored()
-            .snap_to_window()
-            .when(above, |a| a.anchor(gpui::Anchor::BottomLeft))
-            .child(list);
-        let slot = div().h(px(0.)).child(deferred(floating).with_priority(1));
-        if above {
-            div().flex().flex_col().child(slot).child(column)
-        } else {
-            column.child(slot)
-        }
+        // Laid out in an empty box of its own, so that it opens below the button.
+        let floating = anchored().snap_to_window().child(list);
+        column.child(div().h(px(0.)).child(deferred(floating).with_priority(1)))
     }
 
     fn slider_value(&self, slide: Slide, x: Pixels) -> u64 {
@@ -565,8 +575,8 @@ impl Settings {
                 this.send(Event::Change(slide.change(next)));
             }));
         row()
-            .child(div().whitespace_nowrap().child(slide.label()))
-            .child(track.flex_1())
+            .child(div().flex_1().whitespace_nowrap().child(slide.label()))
+            .child(track.w(px(VALUE - 52.)).flex_shrink_0())
             .child(
                 div()
                     .w(px(44.))
@@ -578,7 +588,7 @@ impl Settings {
             )
     }
 
-    fn microphone(&mut self, width: f32, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
+    fn microphone(&mut self, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
         let state = &self.state;
         let saved = state.config.audio_device.clone();
         let devices = state.devices.as_ref().and_then(|d| d.as_ref().ok());
@@ -617,14 +627,17 @@ impl Settings {
         let error = state.meter_error.clone().or(broken);
         let running = state.level.is_some();
         let left = state.meter_left;
-        let inner = width - CARD_PADDING * 2.;
-        let list = self.dropdown(Menu::Device, inner, choices, current, colors, cx);
+        let list = self
+            .dropdown(Menu::Device, VALUE, choices, current, colors, cx)
+            .w(px(VALUE))
+            .flex_shrink_0();
 
         let check = self
             .pressable("meter", colors, cx, move |this, _, _| {
                 this.send(Event::Meter(!running))
             })
             .h(px(BUTTON_HEIGHT))
+            .flex_shrink_0()
             .flex()
             .items_center()
             .justify_center();
@@ -653,187 +666,35 @@ impl Settings {
                 .text_size(px(13.))
                 .child(tr("Test", "Проверить"))
         };
-        let bar_color = if running {
-            colors.coral
-        } else {
-            faded(colors.muted, 0.45)
-        };
-        let wave = div()
-            .flex_1()
-            .min_w_0()
-            .h(px(36.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .children(self.levels.iter().map(|&level| {
-                div()
-                    .w(px(3.))
-                    .h(px(4. + 32. * level))
-                    .rounded(px(1.5))
-                    .bg(bar_color)
-            }));
-        // A complaint takes the place of the wave, so that no card changes its height; only
-        // a very long one makes the row, and with it the pair of cards, taller.
+        // The level while it is tested, or what went wrong, stands beside the label.
+        let beside = div().flex_1().min_w_0().flex().justify_end();
         let beside = match error {
-            Some(error) if !running => small(colors.accent_text, error)
-                .flex_1()
-                .min_w_0()
-                .into_any_element(),
-            _ => wave.into_any_element(),
+            _ if running => beside.child(
+                div()
+                    .w_full()
+                    .max_w(px(200.))
+                    .h(px(BUTTON_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .children(self.levels.iter().map(|&level| {
+                        div()
+                            .w(px(2.))
+                            .h(px(4. + 28. * level))
+                            .rounded(px(1.))
+                            .bg(colors.coral)
+                    })),
+            ),
+            Some(error) => beside.child(small(colors.accent_text, error)),
+            None => beside,
         };
-        card(colors, tr("MICROPHONE", "МИКРОФОН"))
-            .child(row().child(div().flex_1().min_w_0().child(list)))
-            .child(row().h_auto().min_h(px(ROW)).child(check).child(beside))
-    }
-
-    fn text_card(&mut self, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
-        let config = &self.state.config;
-        let (fillers, profanity) = (config.fillers, config.profanity);
-        let switch = self.switch("fillers", fillers, colors, cx, |on| {
-            Event::Change(Change::Fillers(on))
-        });
-        let segments = [
-            (Profanity::Off, tr("Keep", "Оставлять"), 92.),
-            (Profanity::Remove, tr("Remove", "Убирать"), 80.),
-            (Profanity::Mask, "***", 50.),
-        ]
-        .into_iter()
-        .map(|(value, label, width)| Segment {
-            label,
-            width,
-            change: Change::Profanity(value),
-            selected: value == profanity,
-        })
-        .collect();
-        let pill = self.pill("profanity", segments, colors, cx);
-        let (terms, count) = (
-            self.state.config.english_terms,
-            self.state.config.words.len(),
-        );
-        let terms = self.switch("terms", terms, colors, cx, |on| {
-            Event::Change(Change::EnglishTerms(on))
-        });
-        let words = self
-            .pressable("words-open", colors, cx, |this, window, cx| {
-                this.show_page(Some(Sub::Words), window, cx)
-            })
-            .h(px(36.))
-            .px(px(12.))
-            .rounded(px(18.))
-            .bg(colors.raised)
-            .hover(move |style| style.text_color(colors.accent_text))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .child(if count == 0 {
-                tr("Add", "Добавить").to_string()
-            } else {
-                count.to_string()
-            })
-            .child(div().text_color(colors.muted).child("›"));
-        let fillers = line(tr("Remove filler words", "Убирать слова-паразиты"), switch);
-        let swearing = line(tr("Swearing", "Мат"), pill);
-        let words = line(tr("My words", "Свои слова"), words);
-        let card = card(colors, tr("TEXT", "ТЕКСТ"));
-        // Only Russian writes them with other letters.
-        if !matches!(self.state.config.language.as_str(), "ru" | spoken::SEVERAL) {
-            return card
-                .child(pair(fillers, words))
-                .child(pair(swearing, div()));
-        }
-        let terms = line(
-            tr("Tech terms in English", "Английские термины латиницей"),
-            terms,
-        );
-        card.child(pair(fillers, terms))
-            .child(pair(swearing, words))
-    }
-
-    fn paste_card(&mut self, width: f32, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
-        let paste = self.state.config.paste;
-        let choices: Vec<_> = paste_choices()
-            .iter()
-            .map(|&(method, label)| (label.to_string(), method == paste, Change::Paste(method)))
-            .collect();
-        let current = choices
-            .iter()
-            .find(|c| c.1)
-            .map(|c| c.0.clone())
-            .unwrap_or_default();
-        let inner = width - CARD_PADDING * 2.;
-        let list = self.dropdown(Menu::Paste, inner, choices, current, colors, cx);
-        let tail = self.slider(Slide::Tail, colors, cx);
-        card(colors, tr("PASTING", "ВСТАВКА"))
-            .child(row().child(div().flex_1().min_w_0().child(list)))
-            .child(tail)
-    }
-
-    fn app_card(&mut self, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
-        let on = self.state.autostart;
-        let switch = self.switch("autostart", on, colors, cx, Event::Autostart);
-        // What is open, at a glance.
-        let config = &self.state.config;
-        let busy = config.api && self.state.api_error.is_some()
-            || config.mcp && self.state.mcp_error.is_some();
-        let (state, on) = match (config.api, config.mcp) {
-            _ if busy => (tr("Not working", "Не работает"), true),
-            (true, true) if config.api_lan => (tr("Network and MCP", "Сеть и MCP"), true),
-            (true, true) => (tr("URL and MCP", "URL и MCP"), true),
-            (true, false) if config.api_lan => (tr("URL on network", "URL в сети"), true),
-            (true, false) => ("URL", true),
-            (false, true) => ("MCP", true),
-            (false, false) => (tr("Off", "Выключен"), false),
-        };
-        let access = self
-            .pressable("access-open", colors, cx, |this, window, cx| {
-                this.show_page(Some(Sub::Access), window, cx)
-            })
-            .h(px(36.))
-            .px(px(12.))
-            .rounded(px(18.))
-            .bg(colors.raised)
-            .hover(move |style| style.text_color(colors.accent_text))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .when(on, |d| {
-                let dot = if busy {
-                    colors.accent_text
-                } else {
-                    colors.coral
-                };
-                d.child(div().size(px(8.)).rounded(px(4.)).bg(dot))
-            })
-            .child(div().whitespace_nowrap().child(state))
-            .child(div().text_color(colors.muted).child("›"));
-        let interface = self.state.config.interface;
-        let segments = [
-            (Interface::English, "English", 78.),
-            (Interface::Russian, "Русский", 78.),
-        ]
-        .into_iter()
-        .map(|(value, label, width)| Segment {
-            label,
-            width,
-            change: Change::Interface(value),
-            selected: value == interface,
-        })
-        .collect();
-        let interface = self.pill("interface", segments, colors, cx);
-        let spoken = self.spoken(Menu::Spoken, colors, cx);
-        card(colors, tr("APP", "ПРИЛОЖЕНИЕ"))
-            .child(pair(
-                line(tr("I speak", "Я говорю"), spoken),
-                line(tr("Language of the app", "Язык приложения"), interface),
-            ))
-            .child(pair(
-                line(tr("Start at sign-in", "Запускать при входе"), switch),
-                line(tr("Access for programs", "Доступ для программ"), access),
-            ))
+        row()
+            .h_auto()
+            .min_h(px(ROW))
+            .child(tr("Microphone", "Микрофон"))
+            .child(beside)
+            .child(check)
+            .child(list)
     }
 
     /// The choice of the spoken language.
@@ -843,7 +704,6 @@ impl Settings {
         colors: Palette,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        const WIDTH: f32 = 190.;
         let language = self.state.config.language.clone();
         let choices = spoken::choices()
             .map(|(code, name)| {
@@ -852,37 +712,29 @@ impl Settings {
             })
             .collect();
         let current = spoken::name(&language).to_owned();
-        self.dropdown(menu, WIDTH, choices, current, colors, cx)
-            .w(px(WIDTH))
+        self.dropdown(menu, VALUE, choices, current, colors, cx)
+            .w(px(VALUE))
             .flex_shrink_0()
     }
 
-    pub(super) fn groups(
-        &mut self,
-        column: f32,
-        colors: Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// What a dictation needs besides the key.
+    pub(super) fn essentials(&mut self, colors: Palette, cx: &mut Context<Self>) -> AnyElement {
         // Built in the order Tab goes through them.
-        let microphone = self.microphone(column, colors, cx);
-        let paste = self.paste_card(column, colors, cx);
-        let text = self.text_card(colors, cx);
-        let app = self.app_card(colors, cx);
+        let spoken = self.spoken(Menu::Spoken, colors, cx);
+        let microphone = self.microphone(colors, cx);
+        let model = self.model_row(colors, cx);
         div()
-            .px(px(SIDE))
+            .mx(px(SIDE))
+            .rounded(px(14.))
+            .bg(colors.surface)
+            .px(px(CARD_PADDING))
+            .py(px(10.))
             .flex()
             .flex_col()
-            .gap(px(GAP))
-            // Cards side by side are stretched to the taller of the two.
-            .child(
-                div()
-                    .flex()
-                    .gap(px(GAP))
-                    .child(microphone.w(px(column)))
-                    .child(paste.w(px(column))),
-            )
-            .child(text)
-            .child(app)
+            .gap(px(8.))
+            .child(line(tr("I speak", "Я говорю"), spoken))
+            .child(microphone)
+            .child(model)
             .into_any_element()
     }
 }

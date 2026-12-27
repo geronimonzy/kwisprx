@@ -670,6 +670,7 @@ impl Dictation {
                     loaded.model = self.options.wanted.model.clone();
                     self.options.wanted = loaded;
                     crate::lang::set(self.options.wanted.interface);
+                    crate::theme::set(self.options.wanted.theme);
                     if let Some(model) = model {
                         self.choose(&model);
                     }
@@ -732,6 +733,7 @@ impl Dictation {
         let before = self.options.wanted.clone();
         change.apply(&mut self.options.wanted);
         crate::lang::set(self.options.wanted.interface);
+        crate::theme::set(self.options.wanted.theme);
         self.save(&before);
     }
 
@@ -1574,6 +1576,7 @@ pub fn run(
     file_error: Option<String>,
 ) -> Result<(), String> {
     crate::lang::set(config.interface);
+    crate::theme::set(config.theme);
     let (sender, mut events) = futures::channel::mpsc::unbounded();
     let Some(server) = control::serve(sender.clone())? else {
         return match launch {

@@ -1,8 +1,45 @@
 //! Colours, type and motion shared by the settings window and the overlay.
 
-use std::borrow::Cow;
+use std::{
+    borrow::Cow,
+    sync::atomic::{AtomicU8, Ordering},
+};
 
-use gpui::{App, Rgba, rgb};
+use gpui::{App, Rgba, WindowAppearance, rgb};
+use serde::{Deserialize, Serialize};
+
+/// Light or dark, for the settings window; the overlay is always dark.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// As the system is, and changes with it.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+static THEME: AtomicU8 = AtomicU8::new(Theme::System as u8);
+
+/// Windows are drawn in this theme from now on.
+pub fn set(theme: Theme) {
+    THEME.store(theme as u8, Ordering::Relaxed);
+}
+
+/// `KWISPRX_THEME=light|dark` overrides the setting.
+pub fn is_dark(appearance: WindowAppearance) -> bool {
+    let chosen = THEME.load(Ordering::Relaxed);
+    match std::env::var("KWISPRX_THEME").as_deref() {
+        Ok("light") => false,
+        Ok("dark") => true,
+        _ if chosen == Theme::Light as u8 => false,
+        _ if chosen == Theme::Dark as u8 => true,
+        _ => matches!(
+            appearance,
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        ),
+    }
+}
 
 /// Golos Text, bundled under the OFL (see `assets/fonts/OFL.txt`).
 pub const FONT: &str = "Golos Text";
