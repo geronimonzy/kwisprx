@@ -6,8 +6,10 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\setup-dev.ps1 [-Package ZIP] [-Model DIR] [-OrtZip FILE]
 #
 # Needs rustup (`rustup toolchain install 1.100.1`) and Visual Studio or its build tools with C++.
-# The speech engine is downloaded ready-built. The programs contain the path of cargo's folder: before -Package for others, set
-# CARGO_HOME to one without your user name and use a new CARGO_TARGET_DIR. -Model takes a GigaAM-v4 folder made by export-gigaam.py. Quit the app first if it runs.
+# The speech engine is downloaded ready-built. -Model takes a GigaAM-v4 folder made by
+# export-gigaam.py. Quit the app first if it runs.
+# The programs contain the path of cargo's folder: before -Package for others, set CARGO_HOME to
+# one without your user name and use a new CARGO_TARGET_DIR.
 param([string]$Package, [string]$Model, [string]$OrtZip)
 $ErrorActionPreference = 'Stop'
 
