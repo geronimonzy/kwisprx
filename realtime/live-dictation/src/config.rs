@@ -1,4 +1,4 @@
-//! `~/.config/kwispr/live.toml`: the app's own file, never `config.env`.
+//! `~/.config/kwisprx/settings.toml`: the app's own file, never `config.env`.
 
 use std::{
     io::Write as _,
@@ -52,7 +52,7 @@ pub struct Config {
     pub model: String,
     /// Where GGUF models are.
     pub models_directory: PathBuf,
-    /// The `kwispr-engine` program; empty is the one beside this binary.
+    /// The `kwisprx-engine` program; empty is the one beside this binary.
     pub engine: PathBuf,
     pub model_family: String,
     pub model_directory: PathBuf,
@@ -137,14 +137,14 @@ pub fn data_home() -> PathBuf {
 /// For the lock and the sockets: only this user can open it. `None` if there is none.
 pub fn runtime_home() -> Option<PathBuf> {
     if cfg!(windows) {
-        let run = data_home().join(r"kwispr-live\run");
+        let run = data_home().join(r"kwisprx\run");
         std::fs::create_dir_all(&run).ok()?;
         return Some(run);
     }
     directory("XDG_RUNTIME_DIR")
 }
 
-/// `$XDG_STATE_HOME/kwispr-live`: what the app keeps for itself between its runs.
+/// `$XDG_STATE_HOME/kwisprx`: what the app keeps for itself between its runs.
 pub fn state_dir() -> PathBuf {
     if cfg!(windows) {
         return data_home().join(crate::instance::name()).join("state");
@@ -156,9 +156,9 @@ pub fn state_dir() -> PathBuf {
 
 fn runtime_dir() -> PathBuf {
     if cfg!(windows) {
-        return data_home().join("kwispr-live");
+        return data_home().join("kwisprx");
     }
-    home().join(".local/share/kwispr-live")
+    home().join(".local/share/kwisprx")
 }
 
 /// The ONNX Runtime installed with `program`, in `lib/` beside its `bin/` (a package or
@@ -273,7 +273,7 @@ impl Config {
     }
 
     pub fn default_path() -> PathBuf {
-        config_home().join("kwispr/live.toml")
+        config_home().join("kwisprx/settings.toml")
     }
 
     /// The effective configuration, without the key: it may end up in a report.
@@ -538,8 +538,8 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn the_runtime_beside_the_program_comes_first() {
-        let prefix = std::env::temp_dir().join(format!("kwispr-prefix-{}", std::process::id()));
-        let program = prefix.join("bin/kwispr-live");
+        let prefix = std::env::temp_dir().join(format!("kwisprx-prefix-{}", std::process::id()));
+        let program = prefix.join("bin/kwisprx");
         let library = prefix.join("lib/libonnxruntime.so");
         let user = super::runtime_dir().join("lib/libonnxruntime.so");
         assert_eq!(super::ort_library(&program), user);
@@ -552,7 +552,7 @@ mod tests {
     use super::*;
 
     fn temporary(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("kwispr-live-{}-{name}.toml", std::process::id()))
+        std::env::temp_dir().join(format!("kwisprx-{}-{name}.toml", std::process::id()))
     }
 
     #[test]
@@ -573,7 +573,7 @@ mod tests {
 
     #[test]
     fn missing_file_is_default_and_printed_config_parses_back() {
-        let c = Config::load(Path::new("/nonexistent/live.toml")).unwrap();
+        let c = Config::load(Path::new("/nonexistent/settings.toml")).unwrap();
         assert_eq!(c, Config::default());
         assert_eq!(Config::parse(&c.print()).unwrap(), c);
     }
@@ -757,6 +757,6 @@ mod tests {
             fillers: false,
             ..old.clone()
         };
-        assert!(persist(&inside_a_file.join("live.toml"), &old, &new).is_err());
+        assert!(persist(&inside_a_file.join("settings.toml"), &old, &new).is_err());
     }
 }

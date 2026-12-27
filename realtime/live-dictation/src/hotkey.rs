@@ -75,7 +75,7 @@ impl Registration {
         [
             &self.component,
             ACTION,
-            "Kwispr Live",
+            "kwisprx",
             tr("Dictation", "Диктовка"),
         ]
     }
@@ -238,9 +238,6 @@ mod tests {
 
     #[test]
     fn component_object_names() {
-        assert_eq!(
-            component_path("kwispr-live-t1"),
-            "/component/kwispr_live_t1"
-        );
+        assert_eq!(component_path("kwisprx-t1"), "/component/kwisprx_t1");
     }
 }

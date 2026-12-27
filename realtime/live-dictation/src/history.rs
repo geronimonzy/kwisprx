@@ -288,7 +288,9 @@ mod tests {
 
     impl Place {
         fn new(name: &str) -> Self {
-            Self(std::env::temp_dir().join(format!("kwispr-history-{}-{name}", std::process::id())))
+            Self(
+                std::env::temp_dir().join(format!("kwisprx-history-{}-{name}", std::process::id())),
+            )
         }
 
         fn file(&self) -> PathBuf {

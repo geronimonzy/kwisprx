@@ -27,14 +27,14 @@ fn silent(samples: &[f32]) -> bool {
         .all(|w| w.iter().map(|s| s * s).sum::<f32>() < QUIET_ENERGY * w.len() as f32)
 }
 
-/// CPU threads of a model on a GPU and of one on the processor; `KWISPR_ENGINE_THREADS`
+/// CPU threads of a model on a GPU and of one on the processor; `KWISPRX_ENGINE_THREADS`
 /// overrides both. The library's own choice is every logical CPU, which spins against
 /// whatever else the machine is doing.
 const GPU_THREADS: i32 = 2;
 const CPU_THREADS: i32 = 4;
 
 fn threads(device: &Device) -> i32 {
-    let chosen = std::env::var("KWISPR_ENGINE_THREADS")
+    let chosen = std::env::var("KWISPRX_ENGINE_THREADS")
         .ok()
         .and_then(|v| v.parse().ok())
         .filter(|&n| n > 0)
@@ -63,9 +63,9 @@ fn info(device: &Device) -> device::Info {
 }
 
 /// Every device, best first: a discrete GPU, then an integrated one, then the processor.
-/// `KWISPR_ENGINE_DEVICE=cpu` keeps to the processor.
+/// `KWISPRX_ENGINE_DEVICE=cpu` keeps to the processor.
 fn available() -> Vec<Device> {
-    let cpu_only = std::env::var("KWISPR_ENGINE_DEVICE").is_ok_and(|v| v == "cpu");
+    let cpu_only = std::env::var("KWISPRX_ENGINE_DEVICE").is_ok_and(|v| v == "cpu");
     let rank = |d: &Device| match d.device_type {
         DeviceType::Gpu => 0,
         DeviceType::Accel => 1,

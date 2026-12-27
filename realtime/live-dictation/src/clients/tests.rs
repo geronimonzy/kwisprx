@@ -4,7 +4,7 @@ use futures::executor::block_on;
 
 use super::*;
 
-const PROGRAM: &str = "/opt/a b/kwispr-live";
+const PROGRAM: &str = "/opt/a b/kwisprx";
 
 /// Fake clients in a directory of their own. Each keeps the entry it was given in
 /// `<name>.entry`, in the form its `get` prints, and logs its arguments to `<name>.log`.
@@ -13,7 +13,7 @@ struct Fake(PathBuf);
 impl Fake {
     fn new(test: &str) -> Self {
         let dir =
-            std::env::temp_dir().join(format!("kwispr-clients-{test}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("kwisprx-clients-{test}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -32,9 +32,9 @@ impl Fake {
             r#"echo "$*" >> "$dir/claude.log"
 e="$dir/claude.entry"
 case "$2" in
-get) [ -f "$e" ] && exec cat "$e"; echo 'No MCP server named "kwispr".' >&2; exit 1 ;;
+get) [ -f "$e" ] && exec cat "$e"; echo 'No MCP server named "kwisprx".' >&2; exit 1 ;;
 add) [ -f "$e" ] && exit 1
-  printf 'kwispr:\n  Scope: User config\n  Type: stdio\n  Command: %s\n  Args: %s\n' "$7" "$8" > "$e" ;;
+  printf 'kwisprx:\n  Scope: User config\n  Type: stdio\n  Command: %s\n  Args: %s\n' "$7" "$8" > "$e" ;;
 remove) rm "$e" ;;
 esac"#,
         );
@@ -43,7 +43,7 @@ esac"#,
             r#"echo "$*" >> "$dir/codex.log"
 e="$dir/codex.entry"
 case "$2" in
-get) [ -f "$e" ] && exec cat "$e"; echo "Error: No MCP server named 'kwispr' found." >&2; exit 1 ;;
+get) [ -f "$e" ] && exec cat "$e"; echo "Error: No MCP server named 'kwisprx' found." >&2; exit 1 ;;
 add) printf '{"enabled":true,"transport":{"type":"stdio","command":"%s","args":["%s"]}}' "$5" "$6" > "$e" ;;
 remove) rm "$e" ;;
 esac"#,
@@ -53,7 +53,7 @@ esac"#,
     fn put(&self, client: Client, command: &str, scope: &str) {
         let text = match client {
             Client::ClaudeCode => format!(
-                "kwispr:\n  Scope: {scope} config\n  Type: stdio\n  Command: {command}\n  Args: mcp\n  Environment:\n    TOKEN=secret\n"
+                "kwisprx:\n  Scope: {scope} config\n  Type: stdio\n  Command: {command}\n  Args: mcp\n  Environment:\n    TOKEN=secret\n"
             ),
             Client::Codex => format!(
                 r#"{{"enabled":true,"transport":{{"type":"stdio","command":"{command}","args":["mcp"]}}}}"#
@@ -128,17 +128,17 @@ fn connects_and_disconnects() {
     assert_eq!(statuses(&finder), vec![Ok(Status::Disconnected); 2]);
     assert!(
         fake.log(Client::ClaudeCode)
-            .contains(&format!("mcp add --scope user kwispr -- {PROGRAM} mcp\n"))
+            .contains(&format!("mcp add --scope user kwisprx -- {PROGRAM} mcp\n"))
     );
     assert!(
         fake.log(Client::ClaudeCode)
-            .contains("mcp remove --scope user kwispr\n")
+            .contains("mcp remove --scope user kwisprx\n")
     );
     assert!(
         fake.log(Client::Codex)
-            .contains(&format!("mcp add kwispr -- {PROGRAM} mcp\n"))
+            .contains(&format!("mcp add kwisprx -- {PROGRAM} mcp\n"))
     );
-    assert!(fake.log(Client::Codex).contains("mcp remove kwispr\n"));
+    assert!(fake.log(Client::Codex).contains("mcp remove kwisprx\n"));
 }
 
 #[test]
@@ -148,10 +148,10 @@ fn foreign_entry_is_replaced_only_on_request() {
     let finder = fake.finder();
     let program = Path::new(PROGRAM);
     for client in Client::ALL {
-        fake.put(client, "/old/kwispr-live", "User");
+        fake.put(client, "/old/kwisprx", "User");
         let before = fs::read(fake.entry(client)).unwrap();
         let other = Status::Other {
-            command: Some("/old/kwispr-live".into()),
+            command: Some("/old/kwisprx".into()),
             arguments: None,
         };
         assert_eq!(finder.status(client, program), Ok(other));
@@ -275,12 +275,12 @@ fn work_arrives_from_another_thread() {
 }
 
 /// By hand, with `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` pointing at throwaway
-/// directories and `KWISPR_REAL_CLIENTS` at the directories of the real programs.
+/// directories and `KWISPRX_REAL_CLIENTS` at the directories of the real programs.
 #[test]
 #[ignore]
 fn real_clients() {
     let finder = Finder {
-        directories: std::env::split_paths(&std::env::var_os("KWISPR_REAL_CLIENTS").unwrap())
+        directories: std::env::split_paths(&std::env::var_os("KWISPRX_REAL_CLIENTS").unwrap())
             .collect(),
         limit: LIMIT,
     };

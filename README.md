@@ -32,9 +32,9 @@ about 11 s for each phrase where the other two needed less than one.
 
 ### Windows
 
-Download `kwispr-live-windows-x64.zip` from the
+Download the newest zip from the
 [releases](https://github.com/geronimonzy/kwisprx/releases), unpack it anywhere and run
-`kwispr-live\bin\kwispr-live.exe`. It is not signed, so Windows may warn about an unknown publisher.
+`kwisprx\bin\kwisprx.exe` (in release 1.5.1 still `kwispr-live\bin\kwispr-live.exe`). It is not signed, so Windows may warn about an unknown publisher.
 
 To build it yourself, you need [rustup](https://rustup.rs) and Visual Studio or its
 build tools with C++:
@@ -44,8 +44,8 @@ rustup toolchain install 1.100.1
 powershell -ExecutionPolicy Bypass -File realtime\scripts\setup-dev.ps1
 ```
 
-It installs into `%LOCALAPPDATA%\kwispr-live` and adds "Kwispr Live" to the Start menu. Settings are in
-`%APPDATA%\kwispr\live.toml`. Models run on a graphics card if there is one: the speech engine,
+It installs into `%LOCALAPPDATA%\kwisprx` and adds "kwisprx" to the Start menu. Settings are in
+`%APPDATA%\kwisprx\settings.toml`. Models run on a graphics card if there is one: the speech engine,
 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), is downloaded ready-built with a
 pinned checksum. `-Package FILE.zip` writes a folder that runs on another computer instead of installing.
 
@@ -60,10 +60,10 @@ realtime/scripts/setup-dev.sh
 
 It builds in Podman if that is installed, otherwise with this computer's cargo (the Arch packages it
 needs are in [realtime/Containerfile](realtime/Containerfile)), and installs into
-`~/.local/share/kwispr-live`.
+`~/.local/share/kwisprx`.
 
 **Hyprland** has not been tried yet. KDE's global shortcut service is missing there, so bind the key in
-Hyprland to `~/.local/share/kwispr-live/bin/kwispr-live ctl start`, `ctl stop` and `ctl cancel`.
+Hyprland to `~/.local/share/kwisprx/bin/kwisprx ctl start`, `ctl stop` and `ctl cancel`.
 
 ## Use
 
@@ -78,7 +78,7 @@ the graphics card, connected over [Tailscale](https://tailscale.com). On the sec
 `bin` folder of the installed app:
 
 ```
-kwispr-live serve
+kwisprx serve
 ```
 
 and enter its address and key in the first one's settings under “Through an API”. The text still
@@ -90,7 +90,7 @@ the text after you release the key.
 
 ## Documentation
 
-- [Using Kwispr Live](docs/guide.md): dictation, models, files, history, removing it
+- [Using kwisprx](docs/guide.md): dictation, models, files, history, removing it
 - [Recognizing on another computer](docs/server.md)
 - [Other programs and AI agents](docs/integrations.md): the local URL and MCP
 - [The settings file](docs/configuration.md)
@@ -99,7 +99,7 @@ the text after you release the key.
 
 ## Origin
 
-A fork of [blockedby/kwispr](https://github.com/blockedby/kwispr) cut down to its live app, Kwispr Live
+A fork of [blockedby/kwispr](https://github.com/blockedby/kwispr) cut down to its live app
 (Rust and GPUI). The shell script, the KDE tray app, the separate speech server, meeting recording,
 the updater and the release packages of upstream are gone.
 

@@ -1,4 +1,4 @@
-# Using Kwispr Live
+# Using kwisprx
 
 Everything the app does on the computer you dictate on. Paths and shortcuts are those of Linux;
 [on Windows](#windows) some differ.
@@ -17,7 +17,7 @@ corner. Release it, and the cleaned text is pasted into the focused field.
 - “Lower other sounds” lowers the volume of the default output while the microphone is open, by the
   chosen percent of what it is, and brings it back in a short ramp. It touches nothing when the
   output is silent or muted. A volume changed during the dictation stays as you set it. What
-  was lowered is noted in `~/.local/state/kwispr-live/quiet.json`, so a killed app puts it back at
+  was lowered is noted in `~/.local/state/kwisprx/quiet.json`, so a killed app puts it back at
   its next start. Sounds sent to another output keep their volume.
 - A press while the previous dictation is still being finished is ignored (during the second
   pass it is not: see [there](#second-pass)).
@@ -76,7 +76,7 @@ a failure, opens the settings and quits.
 ## History
 
 Every dictation and every file transcribed in the window is kept for 30 days, 5000 texts at most,
-in `~/.local/state/kwispr-live/history.jsonl`, which only its owner can read. A text is noted
+in `~/.local/state/kwisprx/history.jsonl`, which only its owner can read. A text is noted
 before it is pasted, so one that did not reach its window can be copied from here. The page
 “History” copies a text at a click, deletes one or all, and has the switch “Keep history”.
 With the switch off nothing new is written, what is kept stays until it expires or is deleted, and
@@ -100,8 +100,8 @@ change of language an installed model that knows it takes over from one that doe
 | Whisper large-v3-turbo, Qwen3-ASR 1.7B | after release | 0.9–1.5 GB | GPU |
 | thirteen more under “More models” | after release | 46 MB–1.2 GB | GPU |
 
-- **Where.** GigaAM-v4 is in `~/.local/share/kwispr-live/model`; GGUF files are in
-  `~/.local/share/kwispr/models` (`KWISPR_MODEL_DIR`, `XDG_DATA_HOME`). Files already there are only read; each
+- **Where.** GigaAM-v4 is in `~/.local/share/kwisprx/model`; GGUF files are in
+  `~/.local/share/kwisprx/models` (`KWISPRX_MODEL_DIR`, `XDG_DATA_HOME`). Files already there are only read; each
   is hashed once. The ONNX and `ggml` models of older KWispr versions are a different format
   and are not listed as installed.
 - **Downloading** starts only on a click, one at a time with a queue. It can be paused,
@@ -114,26 +114,26 @@ change of language an installed model that knows it takes over from one that doe
   both do not fit into the GPU's memory, the old one is unloaded first and the window says so.
   If loading fails, the old one stays. The choice is remembered; if that model is gone at
   start, the best installed one for the language is used, else the models page opens.
-- **GPU.** GGUF models run in the child process `kwispr-engine`, on the device
+- **GPU.** GGUF models run in the child process `kwisprx-engine`, on the device
   [chosen](#where-models-run). Without Vulkan or the engine's libraries the app still starts
   and GigaAM-v4 works.
 - **After-release models** show a small panel: “Listening” with the waveform, then “Transcribing”.
 - **Threads.** The engine uses 2 threads on a GPU and 4 on the processor; with all of them a
   loaded machine slowed a 5 s phrase many times over, and the texts are the same.
-  `KWISPR_ENGINE_THREADS` overrides.
+  `KWISPRX_ENGINE_THREADS` overrides.
 
 ## Where models run
 
 “Run models on” applies to every GGUF model, the second pass included: “Automatic” (the
 default: a discrete GPU, else an integrated one, else the processor), each graphics card, or
-the processor. The list comes from `kwispr-engine --devices`. The live GigaAM-v4 is different,
+the processor. The list comes from `kwisprx-engine --devices`. The live GigaAM-v4 is different,
 [see its page](nvidia.md). The line under the setting says where the model in
 use really runs, and why if that is not the chosen card.
 
 A card is remembered by its UUID, PCI address and name, never by its index. If it is gone,
 the choice is automatic until it returns at a later load, and stays saved. A chosen card that
 has no room or fails to load is reported; the model stays where it was, and no other card is
-taken for it. `KWISPR_ENGINE_DEVICE=cpu`, meant for tests, keeps the engine on the processor
+taken for it. `KWISPRX_ENGINE_DEVICE=cpu`, meant for tests, keeps the engine on the processor
 whatever the setting says.
 
 Warm recognition after the release, median ms (Ryzen 7 7700, RTX 3080 Ti, its built-in
@@ -162,12 +162,12 @@ and records the new one; cancelling then discards the phrase.
 ## Audio and video files
 
 “Transcribe a file…” in the tray, “Audio and video to text” in the window, or
-`kwispr-live --transcribe FILE…`. Files come from the system dialog or by dropping them on the
+`kwisprx --transcribe FILE…`. Files come from the system dialog or by dropping them on the
 page. They are transcribed one at a time with the model that answers other programs, or another
 installed one; dictation goes first. A file with several sound tracks asks which (from 1).
 
 Results are saved as TXT, Markdown, SRT and JSON into a folder of their own under
-`Kwispr/Transcriptions` in the XDG documents folder; nothing is overwritten. The queue lives as
+`kwisprx/Transcriptions` in the XDG documents folder; nothing is overwritten. The queue lives as
 long as the app: it goes on with the window closed, and a retry continues where it stopped.
 Needs `ffmpeg` and `ffprobe`.
 
@@ -197,23 +197,23 @@ From a checkout, per user:
 
 ```bash
 realtime/scripts/setup-dev.sh                        # or with /path/to/gigaam-v4 to copy it
-~/.local/share/kwispr-live/bin/kwispr-live           # tray icon and hotkey, logs to stderr
+~/.local/share/kwisprx/bin/kwisprx           # tray icon and hotkey, logs to stderr
 ```
 
 The script builds in Podman if it is installed, otherwise with this computer's cargo, downloads
 ONNX Runtime 1.32.0 (checked by SHA-256; `ORT_TGZ=file` skips the download) and installs:
 
-- the app, `kwispr-engine` with its libraries (`lib/engine`, the official build of
+- the app, `kwisprx-engine` with its libraries (`lib/engine`, the official build of
   transcribe.cpp), ONNX Runtime, the given model (checked by SHA-256) and the font licence
-  into `~/.local/share/kwispr-live`;
-- the menu entry `~/.local/share/applications/org.kwispr.Live.desktop` ("Kwispr Live") and
-  its icon `~/.local/share/icons/hicolor/scalable/apps/kwispr-live.svg`.
+  into `~/.local/share/kwisprx`;
+- the menu entry `~/.local/share/applications/io.github.geronimonzy.kwisprx.desktop` ("kwisprx") and
+  its icon `~/.local/share/icons/hicolor/scalable/apps/kwisprx.svg`.
 
 It may be run while the app runs: the files are renamed into place. The app, engine and
-libraries it replaces are kept together in `~/.local/share/kwispr-live/previous`; to go back:
+libraries it replaces are kept together in `~/.local/share/kwisprx/previous`; to go back:
 
 ```bash
-cd ~/.local/share/kwispr-live
+cd ~/.local/share/kwisprx
 rm -r lib/engine
 cp -a --remove-destination previous/lib/. lib/
 cp -a --remove-destination previous/bin/. bin/
@@ -222,11 +222,11 @@ cp -a --remove-destination previous/bin/. bin/
 It adds no systemd unit and no autostart. To remove everything:
 
 ```bash
-kwispr-live ctl quit
-rm -r ~/.local/share/kwispr-live          # GGUF models in ~/.local/share/kwispr/models stay
-rm -f ~/.local/share/applications/org.kwispr.Live.desktop \
-      ~/.local/share/icons/hicolor/scalable/apps/kwispr-live.svg \
-      ~/.config/autostart/org.kwispr.Live.desktop ~/.config/kwispr/live.toml
+kwisprx ctl quit
+rm -r ~/.local/share/kwisprx          # with the models
+rm -f ~/.local/share/applications/io.github.geronimonzy.kwisprx.desktop \
+      ~/.local/share/icons/hicolor/scalable/apps/kwisprx.svg \
+      ~/.config/autostart/io.github.geronimonzy.kwisprx.desktop ~/.config/kwisprx/settings.toml
 ```
 
 Details of the clipboard and the hotkey:
@@ -235,7 +235,7 @@ Details of the clipboard and the hotkey:
   One exception: from a Qt picture the three EPS renderings are not kept (each takes a second
   to produce; the PNG and other formats are). If something cannot be read within 2 s or the
   whole exceeds 64 MB, the clipboard keeps the dictated text and the log says why.
-- The restored clipboard is served by kwispr-live. After it quits, whether the content stays
+- The restored clipboard is served by kwisprx. After it quits, whether the content stays
   depends on Klipper.
 - With `shift-insert` the primary selection gets the text too (some programs paste that one)
   and is restored the same way.
@@ -249,29 +249,34 @@ Details of the clipboard and the hotkey:
 
 What differs from Linux:
 
-- Everything is in `%LOCALAPPDATA%\kwispr-live` (programs, GigaAM-v4, state) and
-  `%LOCALAPPDATA%\kwispr\models` (GGUF models); settings are in `%APPDATA%\kwispr\live.toml`.
+- Everything is in `%LOCALAPPDATA%\kwisprx` (programs, models, state); settings are in
+  `%APPDATA%\kwisprx\settings.toml`.
 - Recording uses WASAPI, the key a keyboard hook, and pasting `SendInput` with `Ctrl+V` by default.
   None of `parec`, `pactl` and `ydotool` is needed.
 - GigaAM-v4 on an NVIDIA card is Linux only; there it stays on the processor.
-- To remove it: quit it from the tray, then delete `%LOCALAPPDATA%\kwispr-live`, the models folder,
-  `live.toml` and the "Kwispr Live" shortcut in the Start menu; turn off "Start at sign-in" first.
+- To remove it: quit it from the tray, then delete `%LOCALAPPDATA%\kwisprx`, `settings.toml`
+  and the "kwisprx" shortcut in the Start menu; turn off "Start at sign-in" first.
 
 ## Command line
 
 ```bash
-kwispr-live                 # run; if it already runs, open its settings
-kwispr-live --settings      # run and show the settings window (the menu entry)
-kwispr-live --background    # run; do nothing if it already runs (autostart)
-kwispr-live ctl start|stop|toggle|cancel|settings|quit
-kwispr-live --transcribe FILE...                            # add files to the queue
-kwispr-live serve           # recognize for other computers, see server.md
-kwispr-live mcp             # for AI agents, see integrations.md
-kwispr-live --print-config
-kwispr-live [--full-speed] [--model ID] --wav file.wav...   # 16 kHz mono PCM16
+kwisprx                 # run; if it already runs, open its settings
+kwisprx --settings      # run and show the settings window (the menu entry)
+kwisprx --background    # run; do nothing if it already runs (autostart)
+kwisprx ctl start|stop|toggle|cancel|settings|quit
+kwisprx --transcribe FILE...                            # add files to the queue
+kwisprx serve           # recognize for other computers, see server.md
+kwisprx mcp             # for AI agents, see integrations.md
+kwisprx --print-config
+kwisprx [--full-speed] [--model ID] --wav file.wav...   # 16 kHz mono PCM16
 ```
 
 ## Updates
+
+Up to 1.5.1 the app was called Kwispr Live. At its first start kwisprx takes over the settings, the
+history and the models of that one; the old folders stay and can be deleted: `kwispr-live` and
+`kwispr/models` where programs keep data, and `kwispr/live.toml` where they keep settings. Turn on
+"Start at sign-in" and connect AI agents again.
 
 The app does not update itself: quit it and install the
 new version over the old one, or from a checkout `git pull` and run the setup script again.

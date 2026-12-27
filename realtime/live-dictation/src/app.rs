@@ -1534,7 +1534,7 @@ fn describe(input: &Input) -> String {
 
 /// What a second start asks of the running copy.
 pub enum Launch {
-    /// Plain `kwispr-live`: the window is opened only in a running copy.
+    /// Plain `kwisprx`: the window is opened only in a running copy.
     Plain,
     /// The menu entry: show the window either way.
     Settings,
@@ -1640,7 +1640,7 @@ pub fn run(
     let files = files::Queue::new(
         service.clone(),
         Tools::default(),
-        documents.join("Kwispr/Transcriptions"),
+        documents.join("kwisprx/Transcriptions"),
         files::speakers::engine(Catalog::load(), config.engine()),
         files::voices::Voices {
             store: files::voices::Store::new(files::voices::Store::default_path()),

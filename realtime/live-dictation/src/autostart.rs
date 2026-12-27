@@ -32,7 +32,7 @@ fn entry(program: &str, config: Option<&Path>) -> String {
     }
     format!(
         "[Desktop Entry]\nType=Application\nName={}\nComment=Voice dictation\n\
-         Icon=kwispr-live\nExec={exec} --background\nTerminal=false\nNoDisplay=true\n",
+         Icon=kwisprx\nExec={exec} --background\nTerminal=false\nNoDisplay=true\n",
         instance::title()
     )
 }
@@ -82,11 +82,11 @@ mod tests {
 
     #[test]
     fn entry_is_written_recognized_and_removed() {
-        let dir = std::env::temp_dir().join(format!("kwispr-autostart-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kwisprx-autostart-{}", std::process::id()));
         let path = dir.join("autostart/x.desktop");
         assert!(!active(&path));
-        let text = entry("/home/a b/kwispr-live", None);
-        assert!(text.contains("\nExec=\"/home/a b/kwispr-live\" --background\n"));
+        let text = entry("/home/a b/kwisprx", None);
+        assert!(text.contains("\nExec=\"/home/a b/kwisprx\" --background\n"));
         write(&path, Some(text.clone())).unwrap();
         assert!(active(&path));
         write(&path, Some(format!("{text}Hidden=true\n"))).unwrap();

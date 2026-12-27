@@ -1,4 +1,4 @@
-//! The frames between [`crate::remote`] and the `kwispr-engine` process: one byte of kind,
+//! The frames between [`crate::remote`] and the `kwisprx-engine` process: one byte of kind,
 //! a little-endian `u32` length, the payload. Strings are UTF-8.
 
 use std::io::{self, Read, Write};

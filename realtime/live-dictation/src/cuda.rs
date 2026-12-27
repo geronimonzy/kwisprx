@@ -1,5 +1,5 @@
 //! The live GigaAM-v4 on an NVIDIA card. It needs an optional component in `cuda/` beside the
-//! model directory, by default `~/.local/share/kwispr-live/cuda`:
+//! model directory, by default `~/.local/share/kwisprx/cuda`:
 //!
 //! - `lib/`: the CUDA 13 build of ONNX Runtime 1.32.0 and the cuDNN 9 libraries;
 //! - `model/`: the FP32 graphs, under the same names as the int8 model.
@@ -271,7 +271,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("kwispr-cuda-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kwisprx-cuda-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

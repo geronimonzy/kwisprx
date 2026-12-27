@@ -52,7 +52,7 @@ impl Drop for Rig {
 /// A service with the live GigaAM-v4 "installed" as empty files and a fake engine.
 pub fn rig(name: &str, idle: Duration) -> Rig {
     let directory =
-        std::env::temp_dir().join(format!("kwispr-service-{}-{name}", std::process::id()));
+        std::env::temp_dir().join(format!("kwisprx-service-{}-{name}", std::process::id()));
     let catalog = Catalog::bundled();
     let config = Config {
         model_directory: directory.join("model"),

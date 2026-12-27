@@ -1,4 +1,4 @@
-//! With `transcribe-cpp`, gathers the native libraries `kwispr-engine` needs into
+//! With `transcribe-cpp`, gathers the native libraries `kwisprx-engine` needs into
 //! `<target>/<profile>/engine-lib`, under the names the loader asks for, for the installer.
 
 use std::{env, fs, path::Path};

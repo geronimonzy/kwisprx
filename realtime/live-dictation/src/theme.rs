@@ -76,9 +76,9 @@ pub fn faded(color: Rgba, alpha: f32) -> Rgba {
 }
 
 /// How fast motion is: 1 is normal, 0 none. Follows the KDE animation speed
-/// setting; `KWISPR_LIVE_MOTION=reduce` turns it off for this process.
+/// setting; `KWISPRX_MOTION=reduce` turns it off for this process.
 pub fn motion() -> f32 {
-    if std::env::var("KWISPR_LIVE_MOTION").is_ok_and(|v| v == "reduce") {
+    if std::env::var("KWISPRX_MOTION").is_ok_and(|v| v == "reduce") {
         return 0.;
     }
     let globals = crate::config::config_home().join("kdeglobals");

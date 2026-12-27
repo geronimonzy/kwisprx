@@ -163,7 +163,7 @@ fn in_memory(bytes: &[u8]) -> std::io::Result<File> {
     const DELETE_ON_CLOSE: u32 = 0x0400_0000;
     static COUNT: AtomicU64 = AtomicU64::new(0);
     let name = format!(
-        "kwispr-upload-{}-{}",
+        "kwisprx-upload-{}-{}",
         std::process::id(),
         COUNT.fetch_add(1, Ordering::Relaxed)
     );
@@ -185,7 +185,7 @@ fn in_memory(bytes: &[u8]) -> std::io::Result<File> {
 fn in_memory(bytes: &[u8]) -> std::io::Result<File> {
     use std::os::fd::FromRawFd as _;
     // SAFETY: the name is a C string; a returned descriptor is ours.
-    let fd = unsafe { libc::memfd_create(c"kwispr-upload".as_ptr(), libc::MFD_CLOEXEC) };
+    let fd = unsafe { libc::memfd_create(c"kwisprx-upload".as_ptr(), libc::MFD_CLOEXEC) };
     if fd < 0 {
         return Err(std::io::Error::last_os_error());
     }
