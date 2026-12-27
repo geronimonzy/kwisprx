@@ -180,8 +180,28 @@ fn in_memory(bytes: &[u8]) -> std::io::Result<File> {
     Ok(file)
 }
 
+/// A file without a name, for this user only: it goes with its last handle. macOS has none that
+/// are only in memory.
+#[cfg(target_os = "macos")]
+fn in_memory(bytes: &[u8]) -> std::io::Result<File> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "kwisprx-upload-{}-{}",
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut file =
+        crate::config::for_owner(File::options().read(true).write(true).create_new(true))
+            .open(&path)?;
+    std::fs::remove_file(path)?;
+    file.write_all(bytes)?;
+    file.rewind()?;
+    Ok(file)
+}
+
 /// A file that exists only in memory and goes with its last handle.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn in_memory(bytes: &[u8]) -> std::io::Result<File> {
     use std::os::fd::FromRawFd as _;
     // SAFETY: the name is a C string; a returned descriptor is ours.

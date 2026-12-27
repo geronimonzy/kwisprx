@@ -8,6 +8,16 @@ fn main() {
     let Some(libraries) = env::var_os("DEP_TRANSCRIBE_CPP_RUNTIME_DIR") else {
         return;
     };
+    // In the app the libraries are in `Frameworks`; in a build directory, in `engine-lib`.
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos") {
+        for place in ["../Frameworks", "engine-lib"] {
+            println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/{place}");
+        }
+        // Tests run from `build/<package>/<hash>/out`. In the app this would lead out of it.
+        if env::var("PROFILE").is_ok_and(|profile| profile == "debug") {
+            println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../../../../engine-lib");
+        }
+    }
     let out = env::var_os("OUT_DIR").expect("cargo sets OUT_DIR");
     let Some(profile) = Path::new(&out)
         .ancestors()
@@ -26,6 +36,7 @@ fn main() {
         let link = entry.file_type().expect("a file type").is_symlink();
         // A SONAME is the versioned link; a backend module is a plain file.
         if text.ends_with(".dll")
+            || text.ends_with(".dylib")
             || (text.contains(".so.") && link)
             || (text.ends_with(".so") && !link)
         {

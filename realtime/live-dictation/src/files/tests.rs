@@ -39,7 +39,9 @@ printf '{"streams":[%s],"format":{"duration":"%s"}}' "$a" "$(cat "$file")"
             r#"#!/bin/sh
 while [ "$1" != -i ]; do shift; done
 file=${2#file:}
-head -c $(($(cat "$file") * 64000)) /dev/zero
+seconds=$(cat "$file")
+# On macOS `head` refuses to print nothing.
+[ "$seconds" = 0 ] || head -c $((seconds * 64000)) /dev/zero
 "#,
         ),
     }

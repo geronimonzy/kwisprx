@@ -36,6 +36,21 @@ cargo +1.100.1 test --locked
 cargo +1.100.1 clippy --locked --all-targets -- -D warnings
 ```
 
+## macOS
+
+`realtime/scripts/setup-dev-mac.sh` builds and installs `kwisprx.app`; its head describes the options,
+`--package` for a zip among them. All of Xcode is not needed: the command line tools are enough. The tests:
+
+```bash
+cd realtime
+scripts/fetch-engine.sh target/ready-engine
+cargo +1.100.1 test --locked
+cargo +1.100.1 clippy --locked --all-targets -- -D warnings
+TRANSCRIBE_DIR=$PWD/target/ready-engine cargo +1.100.1 test --locked --features speech-core/transcribe-cpp
+```
+
+A program run from a terminal uses the permissions of the terminal, not its own.
+
 ## Models
 
 [`catalog.json`](../realtime/live-dictation/catalog.json) pins every model by revision, size and SHA-256.

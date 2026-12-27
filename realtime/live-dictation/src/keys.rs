@@ -111,6 +111,10 @@ impl Refusal {
                 "Add Ctrl, Alt or Win: the key alone is needed for typing",
                 "Добавьте Ctrl, Alt или Win: без них клавиша нужна для набора",
             ),
+            Self::Typing if cfg!(target_os = "macos") => tr(
+                "Add Cmd, Option or Ctrl: the key alone is needed for typing",
+                "Добавьте Cmd, Option или Ctrl: без них клавиша нужна для набора",
+            ),
             Self::Typing => tr(
                 "Add Ctrl, Alt or Meta: the key alone is needed for typing",
                 "Добавьте Ctrl, Alt или Meta: без них клавиша нужна для набора",
@@ -118,6 +122,16 @@ impl Refusal {
             Self::Paste => tr("This shortcut pastes text", "Это сочетание вставляет текст"),
         }
     }
+}
+
+/// The parts of a spec as the keyboard has them printed. The settings file says `Alt` and `Meta`
+/// everywhere.
+pub fn printed(spec: &str) -> impl Iterator<Item = &str> {
+    spec.split('+').map(|part| match part {
+        "Alt" if cfg!(target_os = "macos") => "Option",
+        "Meta" if cfg!(target_os = "macos") => "Cmd",
+        _ => part,
+    })
 }
 
 /// The way the captured combination is written into the config file.
@@ -167,6 +181,8 @@ pub fn spec_of(press: &Press) -> Result<String, Refusal> {
         return Err(Refusal::Typing);
     }
     let paste = match (press.ctrl, press.shift, press.alt, press.meta) {
+        (false, false, false, true) if cfg!(target_os = "macos") => name == "V",
+        _ if cfg!(target_os = "macos") => false,
         (true, _, false, false) => name == "V",
         (false, true, false, false) => name == "Insert",
         _ => false,
@@ -281,8 +297,13 @@ mod tests {
             ("a", "s", Refusal::Typing),
             ("space", "", Refusal::Typing),
             ("home", "", Refusal::Typing),
+            #[cfg(target_os = "macos")]
+            ("v", "m", Refusal::Paste),
+            #[cfg(not(target_os = "macos"))]
             ("insert", "s", Refusal::Paste),
+            #[cfg(not(target_os = "macos"))]
             ("v", "c", Refusal::Paste),
+            #[cfg(not(target_os = "macos"))]
             ("v", "cs", Refusal::Paste),
             ("xf86audioplay", "", Refusal::Unsupported),
             ("xf86launch9", "", Refusal::Unsupported),

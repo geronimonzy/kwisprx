@@ -2,7 +2,7 @@
 //! is lowered and then put back. A volume the user has changed meanwhile is theirs and stays.
 //! What was lowered is also kept in a file, so that a killed app puts it back when it starts.
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
 use std::{
     path::PathBuf,
@@ -47,11 +47,14 @@ impl Lowered {
     }
 }
 
-#[cfg(windows)]
-#[path = "win/mixer.rs"]
+#[cfg(any(windows, target_os = "macos"))]
+#[cfg_attr(windows, path = "win/mixer.rs")]
+#[cfg_attr(target_os = "macos", path = "mac/mixer.rs")]
 mod mixer;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 use Pactl as System;
+#[cfg(target_os = "macos")]
+use mixer::CoreAudio as System;
 #[cfg(windows)]
 use mixer::Windows as System;
 
@@ -63,16 +66,16 @@ trait Mixer {
     fn set(&self, output: &str, volumes: &Volumes);
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 struct Pactl;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 #[derive(Deserialize)]
 struct Info {
     default_sink_name: String,
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 #[derive(Deserialize)]
 struct Sink {
     name: String,
@@ -82,13 +85,13 @@ struct Sink {
     volume: std::collections::HashMap<String, Channel>,
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 #[derive(Deserialize)]
 struct Channel {
     value: u32,
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 impl Sink {
     /// In the order in which `pactl set-sink-volume` takes them.
     fn volumes(&self) -> Option<Volumes> {
@@ -99,7 +102,7 @@ impl Sink {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 impl Pactl {
     fn ask<T: for<'a> Deserialize<'a>>(arguments: &[&str]) -> Option<T> {
         let output = Command::new("pactl")
@@ -120,7 +123,7 @@ impl Pactl {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 impl Mixer for Pactl {
     fn playing(&self) -> Option<(String, Volumes)> {
         let info: Info = Self::ask(&["info"])?;

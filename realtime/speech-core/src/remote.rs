@@ -67,7 +67,8 @@ impl Engine {
 impl Engine {
     fn command(&self) -> Command {
         let mut command = crate::command(&self.program);
-        if let Some(libraries) = &self.libraries {
+        // On macOS the program itself says where they are.
+        if let Some(libraries) = (self.libraries.as_ref()).filter(|_| !cfg!(target_os = "macos")) {
             let (variable, separator) = if cfg!(windows) {
                 ("PATH", ";")
             } else {

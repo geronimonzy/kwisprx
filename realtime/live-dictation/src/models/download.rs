@@ -94,6 +94,10 @@ pub fn free_space(path: &Path) -> Option<u64> {
     }
     // SAFETY: filled by the successful call.
     let stat = unsafe { stat.assume_init() };
+    // Blocks are counted in 32 bits on macOS.
+    #[cfg(target_os = "macos")]
+    return Some(u64::from(stat.f_bavail) * stat.f_frsize);
+    #[cfg(not(target_os = "macos"))]
     Some(stat.f_bavail * stat.f_frsize)
 }
 

@@ -1,6 +1,6 @@
 # kwisprx
 
-Voice dictation for Windows and Linux. Hold a key and speak: the text appears in a corner of the
+Voice dictation for Windows, macOS and Linux. Hold a key and speak: the text appears in a corner of the
 screen while you talk. Release the key and it is pasted where the cursor is.
 
 - **On your computer.** Speech is recognized locally and works without the internet, unless you
@@ -22,6 +22,7 @@ The first start asks for a language and offers the models for it. The download r
 | | Parakeet TDT v3 | after you release the key | 740 MB |
 | | Whisper large-v3-turbo | after you release the key, best with a graphics card | 886 MB |
 | Russian | GigaAM-v4 | while you speak | 252 MB |
+| Russian, on a Mac with an Intel processor | GigaAM-v4 full, Nemotron | | 255–751 MB |
 | Arabic, Chinese, Hindi, Japanese, Korean, Turkish, Vietnamese | Nemotron, Whisper or Qwen3-ASR | | 0.8–1.5 GB |
 
 A small check on English recordings (Mini LibriSpeech, processor only, Core i9-9900KF): Nemotron got
@@ -49,6 +50,28 @@ It installs into `%LOCALAPPDATA%\kwisprx` and adds "kwisprx" to the Start menu. 
 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), is downloaded ready-built with a
 pinned checksum. `-Package FILE.zip` writes a folder that runs on another computer instead of installing.
 
+### macOS
+
+macOS 14 or newer. There is no ready download yet: build it with [rustup](https://rustup.rs) and
+Apple's command line tools.
+
+```bash
+xcode-select --install
+rustup toolchain install 1.100.1
+realtime/scripts/setup-dev-mac.sh
+```
+
+It puts `kwisprx.app` into the `Applications` folder of your home folder. The icon is in the menu bar;
+there is none in the Dock. macOS asks for two permissions: the
+[microphone](docs/guide.md#macos), at the first dictation, and Accessibility, so that the text can be
+pasted; the settings window has the button for it. `--package FILE.zip` writes a zip for another Mac
+with the same kind of processor.
+
+On Apple silicon everything works, models run on its graphics. **On a Mac with an Intel processor**
+GigaAM-v4 with text while you speak and the recognition of voices are not available, because ONNX Runtime
+is no longer made for it. The other models run on the processor, or
+[another computer](#one-computer-listens-another-recognizes) recognizes.
+
 ### Linux
 
 It needs Wayland and was written for KDE Plasma 6. Recording needs `parec` and `pactl` (`libpulse`),
@@ -67,7 +90,7 @@ Hyprland to `~/.local/share/kwisprx/bin/kwisprx ctl start`, `ctl stop` and `ctl 
 
 ## Use
 
-Hold `F9` and speak. The settings window, opened from the tray icon, changes the key, the language,
+Hold `F9` (on a Mac keyboard `fn`+`F9`) and speak. The settings window, opened from the tray icon, changes the key, the language,
 the microphone, how text is pasted and everything else. Files of other formats than WAV need
 `ffmpeg`.
 
@@ -75,7 +98,7 @@ the microphone, how text is pasted and everything else. Files of other formats t
 
 The app and the recognition can be on different computers, for instance a laptop and the one with
 the graphics card, connected over [Tailscale](https://tailscale.com). On the second one run, from the
-`bin` folder of the installed app:
+`bin` folder of the installed app (on macOS `kwisprx.app/Contents/MacOS`):
 
 ```
 kwisprx serve

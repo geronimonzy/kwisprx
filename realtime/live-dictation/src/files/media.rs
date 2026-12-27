@@ -27,6 +27,10 @@ impl Error {
                 "This needs ffmpeg. Install it with “winget install ffmpeg” and restart the app.",
                 "Для этого нужен ffmpeg. Установите его командой «winget install ffmpeg» и перезапустите приложение.",
             ),
+            Self::NoFfmpeg if cfg!(target_os = "macos") => tr(
+                "This needs ffmpeg. Install it with “brew install ffmpeg” and try again.",
+                "Для этого нужен ffmpeg. Установите его командой «brew install ffmpeg» и повторите.",
+            ),
             Self::NoFfmpeg => tr(
                 "ffmpeg was not found. Install ffmpeg and try again.",
                 "Не найден ffmpeg. Установите пакет ffmpeg и повторите.",

@@ -192,13 +192,26 @@ impl Field {
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         let held = key.modifiers;
-        if held.alt || held.platform {
+        // macOS copies and pastes with Cmd and steps over words with Option.
+        let mac = cfg!(target_os = "macos");
+        if mac && held.control || !mac && (held.alt || held.platform) {
             return;
         }
-        let (control, shift) = (held.control, held.shift);
+        let words = if mac { held.alt } else { held.control };
+        let (control, shift) = (words || held.platform, held.shift);
+        let ends = mac && held.platform;
+        let command = if mac { held.platform } else { held.control };
         // A selection collapses to its near end on a plain arrow.
         let near = (!shift && !control && !self.selected.is_empty()).then(|| self.selected.clone());
         match key.key.as_str() {
+            "left" if ends => self.move_to(0, shift, window, cx),
+            "right" if ends => self.move_to(self.content.len(), shift, window, cx),
+            "backspace" if ends => {
+                if self.selected.is_empty() {
+                    self.selected = 0..self.caret();
+                }
+                self.replace_text_in_range(None, "", window, cx);
+            }
             "left" => {
                 let to = near.map_or_else(|| self.step(self.caret(), true, control), |s| s.start);
                 self.move_to(to, shift, window, cx);
@@ -217,19 +230,19 @@ impl Field {
                 }
             }
             "delete" => self.erase(false, control, window, cx),
-            "a" if control => {
+            "a" if command => {
                 self.move_to(0, false, window, cx);
                 self.move_to(self.content.len(), true, window, cx);
             }
-            "c" if control => self.copy(cx),
+            "c" if command => self.copy(cx),
             "insert" if control => self.copy(cx),
-            "x" if control => {
+            "x" if command => {
                 self.copy(cx);
                 if !self.selected.is_empty() {
                     self.replace_text_in_range(None, "", window, cx);
                 }
             }
-            "v" if control => self.paste(window, cx),
+            "v" if command => self.paste(window, cx),
             "insert" if shift => self.paste(window, cx),
             _ => return,
         }

@@ -181,7 +181,8 @@ fn keys(method: PasteMethod) -> Vec<(VIRTUAL_KEY, bool)> {
         PasteMethod::ShiftInsert => &[VK_SHIFT, VK_INSERT],
         PasteMethod::CtrlV => &[VK_CONTROL, VK_V],
         PasteMethod::CtrlShiftV => &[VK_CONTROL, VK_SHIFT, VK_V],
-        PasteMethod::None => &[],
+        // Cmd+V is for macOS: the settings of this system never hold it.
+        PasteMethod::CmdV | PasteMethod::None => &[],
     };
     (chord.iter().map(|&k| (k, true)))
         .chain(chord.iter().rev().map(|&k| (k, false)))

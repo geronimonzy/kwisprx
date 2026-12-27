@@ -28,6 +28,10 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
     command
 }
 
+/// Whether there is an ONNX Runtime for this computer, which GigaAM-v4 and the model of voices
+/// need. Its last release for Macs with an Intel processor is too old for them.
+pub const ONNX: bool = !cfg!(all(target_os = "macos", target_arch = "x86_64"));
+
 /// The only input rate sessions accept.
 pub const SAMPLE_RATE: u32 = 16_000;
 

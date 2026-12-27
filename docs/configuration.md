@@ -1,7 +1,8 @@
 # The settings file
 
 Everything a user needs is in the settings window; this is for the rest. It is
-`~/.config/kwisprx/settings.toml`, on Windows `%APPDATA%\kwisprx\settings.toml`, or the one given with
+`~/.config/kwisprx/settings.toml`, on Windows `%APPDATA%\kwisprx\settings.toml`,
+on macOS `~/Library/Application Support/kwisprx/settings.toml`, or the one given with
 `--config FILE`. The file is optional and so is every key. `threads`, paths, `device`,
 `gpu_id` and `max_seconds` are set in the file only and need a restart. Edits are read when
 the window is opened or focused. `config.env` of the older Kwispr is never written; its API settings
@@ -11,11 +12,11 @@ are read to offer taking them over.
 | --- | --- | --- |
 | `hotkey` | `"F9"` | Letter, digit, ASCII punctuation, `F1`..`F35`, `Space`, `Pause`, `ScrollLock`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, `Menu`, `Print` or a punctuation name (`Plus`, `Period`, ...), with `Ctrl+`, `Shift+`, `Alt+`, `Meta+`. |
 | `mode` | `"hold"` | `"hold"`, or `"toggle"`: press to start, press again to stop. |
-| `audio_device` | `""` | PulseAudio source name (`pactl list short sources`); empty is the default. |
+| `audio_device` | `""` | PulseAudio source name (`pactl list short sources`); empty is the default. On macOS the UID of the device. |
 | `stop_delay_ms` | `300` | Recording continues this long after release, so endings are not cut. |
 | `quiet_percent` | `0` | How much [quieter other sounds are](guide.md#dictating) while recording, 0..100; 0 leaves them alone. |
 | `max_seconds` | `300` | On reaching it the dictation is finished and pasted. |
-| `paste` | `"shift-insert"`, on Windows `"ctrl-v"` | `"shift-insert"`, `"ctrl-v"`, `"ctrl-shift-v"` (terminals) or `"none"` (clipboard only). |
+| `paste` | `"shift-insert"`, on Windows `"ctrl-v"`, on macOS `"cmd-v"` | `"shift-insert"`, `"ctrl-v"`, `"ctrl-shift-v"` (terminals) or `"none"` (clipboard only). On macOS `"cmd-v"` or `"none"`. Keys of another system count as the default. |
 | `fillers` | `true` | Remove filler words. |
 | `profanity` | `"off"` | `"off"`, `"remove"` or `"mask"`. |
 | `english_terms` | `true` | Write builtin developer terms in Latin ([text-cleanup](../realtime/text-cleanup/README.md)). |
@@ -44,7 +45,8 @@ are read to offer taking them over.
 | `device` | `"cpu"` | Unused, kept so that older files load; `compute` decides. |
 | `gpu_id` | `""` | PCI device id for drawing the overlay, such as `"0x2208"`. |
 
-The paths are those of Linux; [on Windows](guide.md#windows) they are under `%LOCALAPPDATA%`.
+The paths are those of Linux; [on Windows](guide.md#windows) they are under `%LOCALAPPDATA%`,
+[on macOS](guide.md#macos) under `~/Library/Application Support`.
 
 ## The `[remote]` table
 

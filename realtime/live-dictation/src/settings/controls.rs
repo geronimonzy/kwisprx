@@ -28,18 +28,22 @@ impl Menu {
     }
 }
 
-fn paste_choices() -> [(PasteMethod, &'static str); 4] {
-    [
+fn paste_choices() -> Vec<(PasteMethod, &'static str)> {
+    let clipboard = (
+        PasteMethod::None,
+        tr("Clipboard only", "Только в буфер обмена"),
+    );
+    if cfg!(target_os = "macos") {
+        return vec![(PasteMethod::CmdV, "Cmd+V"), clipboard];
+    }
+    vec![
         (PasteMethod::ShiftInsert, "Shift+Insert"),
         (PasteMethod::CtrlV, "Ctrl+V"),
         (
             PasteMethod::CtrlShiftV,
             tr("Ctrl+Shift+V · terminal", "Ctrl+Shift+V · терминал"),
         ),
-        (
-            PasteMethod::None,
-            tr("Clipboard only", "Только в буфер обмена"),
-        ),
+        clipboard,
     ]
 }
 

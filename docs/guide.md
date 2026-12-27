@@ -1,12 +1,12 @@
 # Using kwisprx
 
 Everything the app does on the computer you dictate on. Paths and shortcuts are those of Linux;
-[on Windows](#windows) some differ.
+[on Windows](#windows) and [on macOS](#macos) some differ.
 
 - [Dictating](#dictating) · [Settings window](#settings-window) · [Tray](#tray) · [History](#history)
 - [Models](#models) · [Where models run](#where-models-run) · [Second pass](#second-pass)
 - [Audio and video files](#audio-and-video-files)
-- [Linux](#linux) · [Windows](#windows) · [Command line](#command-line) · [Updates](#updates)
+- [Linux](#linux) · [Windows](#windows) · [macOS](#macos) · [Command line](#command-line) · [Updates](#updates)
 
 ## Dictating
 
@@ -256,6 +256,44 @@ What differs from Linux:
 - GigaAM-v4 on an NVIDIA card is Linux only; there it stays on the processor.
 - To remove it: quit it from the tray, then delete `%LOCALAPPDATA%\kwisprx`, `settings.toml`
   and the "kwisprx" shortcut in the Start menu; turn off "Start at sign-in" first.
+
+## macOS
+
+`realtime/scripts/setup-dev-mac.sh` builds `kwisprx.app` and installs it into `~/Applications`; its head
+describes the options. Opening the app shows the settings; later they are in the menu of the icon in
+the menu bar.
+
+**Permissions.** Both are in System Settings → Privacy & Security.
+
+- *Microphone*: macOS asks at the first dictation or microphone test. Allow it and dictate again.
+- *Accessibility*: needed to press `Cmd+V` for you. The settings window says when it is missing, and its
+  button opens the page; turn on kwisprx there. Without it the text stays on the clipboard for you to
+  paste.
+
+The app is not signed by a known developer, so after every new build macOS takes it for another
+program. If pasting stops although kwisprx is on in the list, remove it there with “−” and allow
+it again. An app from a zip is stopped at its first start: allow it with “Open Anyway” on the same page.
+
+What differs from Linux:
+
+- `F9` and the other function keys work together with `fn`, unless “Use F1, F2, etc. keys as standard
+  function keys” is on in System Settings → Keyboard. `Alt` is Option and `Meta` is Cmd. There are
+  `F1`..`F20`; `Pause`, `ScrollLock` and `Print` do not exist.
+- The text is pasted with `Cmd+V`; the other choice is the clipboard only. What was on the clipboard is put
+  back with every type it had, and clipboard managers are asked to keep neither.
+- Everything is in `~/Library/Application Support/kwisprx`: `settings.toml`, `models`, `model`, `state`.
+- “Lower other sounds” does nothing with an output whose volume macOS cannot set, such as many
+  HDMI screens.
+- “Start at sign-in” writes `~/Library/LaunchAgents/io.github.geronimonzy.kwisprx.plist`.
+- Files of other formats than WAV need `ffmpeg`: `brew install ffmpeg`.
+- On Apple silicon GGUF models run on the graphics (Metal) and GigaAM-v4 on the processor. On an Intel Mac
+  everything runs on the processor, and the live GigaAM-v4, its second pass and “Remembered voices”
+  are not offered: ONNX Runtime is no longer made for it. For Russian the app suggests GigaAM-v4
+  full, with the text after the release, and Nemotron, with the text while you speak.
+- The program for the command line is
+  `~/Applications/kwisprx.app/Contents/MacOS/kwisprx`.
+- To remove it: turn off “Start at sign-in”, quit it from its menu, then delete `~/Applications/kwisprx.app`
+  and `~/Library/Application Support/kwisprx`, and remove it from both lists of permissions.
 
 ## Command line
 

@@ -305,9 +305,17 @@ struct Worker<O> {
 /// them otherwise.
 pub(crate) fn release_memory() {
     // SAFETY: no arguments to get wrong; it only trims the heap.
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     unsafe {
         libc::malloc_trim(0)
+    };
+    // SAFETY: as above; no zone stands for all of them, and 0 for as much as there is.
+    #[cfg(target_os = "macos")]
+    unsafe {
+        unsafe extern "C" {
+            fn malloc_zone_pressure_relief(zone: *mut libc::c_void, goal: usize) -> usize;
+        }
+        malloc_zone_pressure_relief(std::ptr::null_mut(), 0)
     };
 }
 

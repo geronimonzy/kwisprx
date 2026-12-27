@@ -1,6 +1,6 @@
 # Agent instructions for `realtime/`
 
-`kwisprx`, the live dictation app for Windows and for KDE Plasma on Wayland, in a Cargo workspace of its own. The root `AGENTS.md` applies too.
+`kwisprx`, the live dictation app for Windows, macOS and KDE Plasma on Wayland, in a Cargo workspace of its own. The root `AGENTS.md` applies too.
 
 | Crate | What it is |
 |---|---|
@@ -10,7 +10,7 @@
 
 - Keep the two libraries free of desktop and UI code.
 - Every text the user sees is written in English and Russian side by side with `tr` or `trf!` (`live-dictation/src/lang.rs`). English is the default, and the tests expect it.
-- Windows twins of a module are in `live-dictation/src/win/`.
+- Windows twins of a module are in `live-dictation/src/win/`, those for macOS in `live-dictation/src/mac/`.
 - `transcribe-cpp` comes from crates.io and links to the official build that `scripts/fetch-engine.sh` downloads.
 - `live-dictation/catalog.json` is this app's own catalogue. Pin every model by revision, size and SHA-256. Never change or delete the models of the user from tests.
 - Users never see the config file: every setting belongs in the settings window, and older configs must keep loading. A new one goes into `docs/configuration.md` too.
