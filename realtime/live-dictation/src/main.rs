@@ -10,7 +10,6 @@ mod app;
 mod audio;
 #[cfg_attr(windows, path = "win/autostart.rs")]
 mod autostart;
-// The settings page that will call it is being built apart; drop the allow with it.
 mod clients;
 #[cfg(not(windows))]
 mod clipboard;

@@ -4,7 +4,7 @@ Voice dictation for Windows and Linux. Hold a key and speak: the text appears in
 screen while you talk. Release the key and it is pasted where the cursor is.
 
 - **On your computer.** Speech is recognized locally and works without the internet, unless you
-  choose [your own server](#a-speech-server-of-your-own).
+  choose [another computer or a server](#one-computer-listens-another-recognizes).
 - **In your language.** Choose the one you speak and the app suggests models for it: 24 languages,
   or several at once. The app itself is in English and Russian.
 - **Cleaned up.** Filler words go, swearing can be removed or masked, and your own words are
@@ -69,31 +69,33 @@ Hyprland to `~/.local/share/kwispr-live/bin/kwispr-live ctl start`, `ctl stop` a
 
 Hold `F9` and speak. The settings window, opened from the tray icon, changes the key, the language,
 the microphone, how text is pasted and everything else. Files of other formats than WAV need
-`ffmpeg`. [The app's documentation](realtime/live-dictation/README.md) covers the rest, removing it
-included.
+`ffmpeg`.
 
-## A speech server of your own
+## One computer listens, another recognizes
 
-kwisprx itself can be that server: run `kwispr-live serve` on one computer and dictate from the
-others over Tailscale, with the text shown while you speak. See
-[Your own server](realtime/live-dictation/README.md#your-own-server). Other servers work too:
+The app and the recognition can be on different computers, for instance a laptop and the one with
+the graphics card, connected over [Tailscale](https://tailscale.com). On the second one run, from the
+`bin` folder of the installed app:
 
-Settings → Change → “Through an API” takes any OpenAI-compatible address, such as whisper.cpp's
-server or a cloud service. In `live.toml` it looks like this:
-
-```toml
-[remote]
-enabled = true
-kind = "openai-transcriptions"
-url = "https://HOST/v1/audio/transcriptions"
-model = "whisper-large-v3-turbo"
-language = "auto"
+```
+kwispr-live serve
 ```
 
-- `url` is the full address, not only `/v1`.
-- `language = "auto"` is for whisper.cpp's server; with an empty one it uses its `-l` option.
-- With a model that shows text while you speak installed too, you see its text while you speak and the
-  server's text is pasted.
+and enter its address and key in the first one's settings under “Through an API”. The text still
+appears while you speak. [Your own server](docs/server.md#your-own-server) has the details. This is
+newer than release 1.5.1: until the next one, build it yourself.
+
+Any [OpenAI-compatible server](docs/server.md#through-an-api), such as whisper.cpp's, works too, with
+the text after you release the key.
+
+## Documentation
+
+- [Using Kwispr Live](docs/guide.md): dictation, models, files, history, removing it
+- [Recognizing on another computer](docs/server.md)
+- [Other programs and AI agents](docs/integrations.md): the local URL and MCP
+- [The settings file](docs/configuration.md)
+- [GigaAM-v4 on an NVIDIA card](docs/nvidia.md)
+- [Building and testing](docs/development.md)
 
 ## Origin
 

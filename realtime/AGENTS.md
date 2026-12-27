@@ -6,18 +6,18 @@
 |---|---|
 | `speech-core` | One streaming interface for all models, and the `kwispr-engine` child process for GGUF models. Read its [README](speech-core/README.md) |
 | `text-cleanup` | Fillers, profanity and English terms. Read its [README](text-cleanup/README.md) |
-| `live-dictation` | The app: overlay, hotkey, tray, settings, models, pasting. Read its [README](live-dictation/README.md) |
+| `live-dictation` | The app: overlay, hotkey, tray, settings, models, pasting. Its documentation is in [`docs/`](../docs) |
 
-- Keep the two libraries free of desktop and UI code: the Android app is meant to reuse them.
+- Keep the two libraries free of desktop and UI code.
 - Every text the user sees is written in English and Russian side by side with `tr` or `trf!` (`live-dictation/src/lang.rs`). English is the default, and the tests expect it.
 - Windows twins of a module are in `live-dictation/src/win/`.
-- `transcribe-cpp` comes from crates.io here.
+- `transcribe-cpp` comes from crates.io and links to the official build that `scripts/fetch-engine.sh` downloads.
 - `live-dictation/catalog.json` is this app's own catalogue. Pin every model by revision, size and SHA-256. The GGUF models folder is shared with the older Kwispr, so never change or delete files there from tests.
-- Users never see the config file: every setting belongs in the settings window, and older configs must keep loading.
+- Users never see the config file: every setting belongs in the settings window, and older configs must keep loading. A new one goes into `docs/configuration.md` too.
 
 ## Checks
 
-GitHub does not run these by itself. Run all of them before committing, or `scripts/check.sh realtime` from the root, which does the same:
+GitHub does not run these by itself. Run all of them before committing, or `scripts/check.sh` from the root, which does the same:
 
 ```bash
 cd realtime
