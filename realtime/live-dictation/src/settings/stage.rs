@@ -1,10 +1,7 @@
 //! The top of the window: the hotkey as a keycap that moves with the real one,
 //! the mode, and the overlay typing a sample that obeys the text settings.
 
-use super::{
-    controls::{Segment, Slide},
-    *,
-};
+use super::{controls::Segment, *};
 use crate::lang::tr;
 use crate::{
     overlay::{self, Levels},
@@ -16,7 +13,7 @@ use gpui::{TextRun, font, prelude::FluentBuilder as _};
 const KEY_HEIGHT: f32 = 128.;
 const NOTE_HEIGHT: f32 = 34.;
 const CONTENT_HEIGHT: f32 = KEY_HEIGHT + NOTE_HEIGHT + BUTTON_HEIGHT;
-const STAGE_HEIGHT: f32 = CONTENT_HEIGHT + GAP * 2.;
+const STAGE_HEIGHT: f32 = CONTENT_HEIGHT + 40.;
 const PREVIEW_TEXT: f32 = 22.;
 const PREVIEW_LINE: f32 = 32.;
 /// Between words: a space of this size.
@@ -218,7 +215,6 @@ impl Settings {
             let long = only.chars().count() > 3;
             let size = if long { 22. } else { 36. };
             let cap_width = if long { 160. } else { 128. };
-            // With its depth of 11 the cap is as high as the preview beside it.
             caps = caps.child(cap(only.clone(), cap_width, 117., size, down, glow, colors));
         } else {
             let cap_width = ((236. - 8. * parts.len() as f32) / parts.len() as f32).min(72.);
@@ -298,12 +294,7 @@ impl Settings {
             .child(pill)
     }
 
-    fn preview(&mut self, colors: Palette, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
-        // On the line of the mode, with its words where those of the cards below begin.
-        let quiet = self
-            .slider(Slide::Quiet, colors, cx)
-            .h(px(BUTTON_HEIGHT))
-            .px(px(CARD_PADDING));
+    fn preview(&self, colors: Palette, window: &Window) -> gpui::Div {
         let tried = self
             .tried_since
             .and(self.state.tried.as_ref())
@@ -401,7 +392,8 @@ impl Settings {
             spread_radius: px(0.),
             inset: false,
         }];
-        let height = px(PREVIEW_LINE * 3. + 32.);
+        // With the caption below as high as the key, its note and the mode.
+        let height = px(CONTENT_HEIGHT - NOTE_HEIGHT);
         let panel = match panel {
             // As the overlay: a small panel at the right edge.
             Some(panel) => div()
@@ -432,7 +424,6 @@ impl Settings {
                 )
             }
         };
-        // The panel stands as the key does, the caption on the line of the key's note.
         div()
             .flex_1()
             .min_w_0()
@@ -450,9 +441,8 @@ impl Settings {
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(colors.muted)
-                    .child(caption),
+                    .child(div().w_full().child(caption)),
             )
-            .child(quiet)
     }
 
     pub(super) fn stage(
@@ -465,7 +455,7 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let keys = self.keys(column, colors, cx);
-        let preview = self.preview(colors, window, cx);
+        let preview = self.preview(colors, window);
         div()
             .relative()
             .w(px(width))

@@ -1,5 +1,5 @@
-//! The settings window. A stage on top shows the dictation, groups of settings
-//! sit below it. It shows `State`, which the app pushes into it, and reports
+//! The settings window. The main view has the key and the three choices a dictation
+//! needs; everything else is behind “More settings”. It shows `State`, which the app pushes into it, and reports
 //! every choice back as an event; it keeps no settings of its own.
 
 use crate::lang::tr;
@@ -13,6 +13,7 @@ mod field;
 mod files;
 mod history;
 mod models;
+mod more;
 mod stage;
 
 use std::{
@@ -27,9 +28,8 @@ use gpui::{
     FocusHandle, FontFeatures, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
     KeyUpEvent, ModifiersChangedEvent, MouseButton, ParentElement as _, Pixels, Render, ResizeEdge,
     ScrollHandle, SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
-    TitlebarOptions, Window, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-    WindowControlArea, WindowDecorations, WindowOptions, div, point, prelude::FluentBuilder as _,
-    px, rgb,
+    TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowControlArea,
+    WindowDecorations, WindowOptions, div, point, prelude::FluentBuilder as _, px, rgb,
 };
 
 use speech_core::device::{self, Choice};
@@ -58,8 +58,8 @@ fn title() -> &'static str {
     tr("Dictation settings", "Настройки диктовки")
 }
 /// The visible panel.
-const WIDTH: f32 = 860.;
-const HEIGHT: f32 = 896.;
+const WIDTH: f32 = 760.;
+const HEIGHT: f32 = 500.;
 const MIN_WIDTH: f32 = 700.;
 const MIN_HEIGHT: f32 = 480.;
 /// What a screen keeps free above and below the panel, for a taskbar and the like.
@@ -83,6 +83,8 @@ const GAP: f32 = 12.;
 const CARD_PADDING: f32 = 14.;
 /// The pitch of the rows in a card; a control is centred in its row.
 const ROW: f32 = 40.;
+/// The width of the control that a value is chosen with.
+const VALUE: f32 = 260.;
 /// How far the box of a text-only button hangs past an edge, so that its words end on it.
 const QUIET_INSET: f32 = 12.;
 /// The room of the three round buttons that macOS puts on the strip.
@@ -199,6 +201,8 @@ enum Menu {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sub {
     Models,
+    /// The settings that are seldom changed.
+    More,
     Words,
     Access,
     Api,
@@ -213,6 +217,7 @@ impl Sub {
     fn parent(self) -> Option<Self> {
         match self {
             Self::Api => Some(Self::Models),
+            Self::Words | Self::Access => Some(Self::More),
             Self::Voices => Some(Self::Files),
             _ => None,
         }
@@ -231,6 +236,7 @@ pub struct Settings {
     focus: HashMap<SharedString, FocusHandle>,
     root: FocusHandle,
     scroll: ScrollHandle,
+    more_scroll: ScrollHandle,
     opened: Instant,
     /// A sub page is shown.
     page: bool,
@@ -294,18 +300,6 @@ pub struct Settings {
 impl Drop for Settings {
     fn drop(&mut self) {
         let _ = self.sender.unbounded_send(Event::SettingsClosed);
-    }
-}
-
-/// `KWISPRX_THEME=light|dark` overrides the system.
-fn is_dark(appearance: WindowAppearance) -> bool {
-    match std::env::var("KWISPRX_THEME").as_deref() {
-        Ok("light") => false,
-        Ok("dark") => true,
-        _ => matches!(
-            appearance,
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        ),
     }
 }
 
@@ -381,6 +375,7 @@ impl Settings {
             focus: HashMap::new(),
             root,
             scroll: ScrollHandle::new(),
+            more_scroll: ScrollHandle::new(),
             opened: Instant::now(),
             page,
             list_scroll: ScrollHandle::new(),
@@ -538,23 +533,8 @@ impl Settings {
 
     /// A short window scrolls; what the keyboard reaches must be in view. The
     /// main content is little more than a window high, so its two ends are
-    /// enough; the models list is scrolled to the row.
+    /// enough; the other pages are scrolled to the card or the row.
     fn scroll_to_focused(&self, window: &Window, cx: &App) {
-        const LOWER: [&str; 13] = [
-            "refine",
-            "download-gigaam",
-            "pause-gigaam",
-            "cancel-gigaam",
-            "fillers",
-            "profanity",
-            "terms",
-            "words-open",
-            "autostart",
-            "access-open",
-            "change-model",
-            "spoken",
-            "interface",
-        ];
         let focused = self.focus.iter().find(|(_, h)| h.is_focused(window));
         if self.page && self.sub == Sub::Words {
             self.scroll_words(focused.map(|(id, _)| id), window, cx);
@@ -567,6 +547,10 @@ impl Settings {
         let Some((id, _)) = focused else { return };
         if self.page && self.sub == Sub::History {
             self.scroll_history(id);
+            return;
+        }
+        if self.page && self.sub == Sub::More {
+            self.more_scroll.scroll_to_item(more::card_of(id));
             return;
         }
         if self.page && self.sub == Sub::Api {
@@ -582,8 +566,8 @@ impl Settings {
             }
             return;
         }
-        let lower = LOWER.iter().any(|name| id.starts_with(name));
-        let y = if lower {
+        let upper = ["hotkey", "mode"].iter().any(|name| id.starts_with(name));
+        let y = if !upper {
             -self.scroll.max_offset().y
         } else {
             px(0.)
@@ -594,6 +578,9 @@ impl Settings {
     /// A sub page, or back to the main view.
     fn show_page(&mut self, page: Option<Sub>, window: &mut Window, cx: &mut Context<Self>) {
         let left = self.sub;
+        if page == Some(Sub::More) && !self.page {
+            self.more_scroll.set_offset(point(px(0.), px(0.)));
+        }
         self.page = page.is_some();
         self.sub = page.unwrap_or(left);
         self.editor = None;
@@ -613,10 +600,11 @@ impl Settings {
         }
         // The control exists from the next frame on; its handle now.
         let id: SharedString = match (page, left) {
+            (Some(Sub::More), Sub::Words) => "words-open",
+            (Some(Sub::More), Sub::Access) => "access-open",
             (Some(_), _) => "back",
             (None, Sub::Models) => "change-model",
-            (None, Sub::Words) => "words-open",
-            (None, Sub::Access) => "access-open",
+            (None, Sub::More | Sub::Words | Sub::Access) => "more-open",
             (None, Sub::Api) => "change-model",
             (None, Sub::Files) => "files-open",
             (None, Sub::Voices) => "files-open",
@@ -1047,7 +1035,7 @@ fn notice(colors: Palette, lines: Vec<String>, button: Option<AnyElement>) -> An
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = theme::palette(is_dark(window.appearance()));
+        let colors = theme::palette(theme::is_dark(window.appearance()));
         self.moving = false;
         self.take_dictated(window, cx);
         self.start_ticker(window, cx);
@@ -1067,6 +1055,7 @@ impl Render for Settings {
         let main = (slide < 1.).then(|| self.main_page(inner, column, colors, window, cx));
         let sub = (slide > 0.).then(|| match self.sub {
             Sub::Models => self.models_page(colors, cx),
+            Sub::More => self.more_page(colors, cx),
             Sub::Words => self.words_page(colors, cx),
             Sub::Access => self.access_page(colors, cx),
             Sub::Api => self.api_page(colors, cx),
@@ -1153,15 +1142,14 @@ impl Settings {
         rows.extend(self.permissions(colors, cx));
         let warned = !rows.is_empty();
         rows.push(self.stage(warned, inner, column, colors, window, cx));
-        rows.push(self.tiles(column, colors, cx));
-        rows.push(self.groups(column, colors, cx));
-        rows.push(self.model_surface(colors, cx));
+        rows.push(self.essentials(colors, cx));
+        rows.push(self.ways_on(colors, cx));
 
         // A soft light behind the key: the shadow of a small disc.
         let glow = div()
             .absolute()
             .left(px(SIDE + column / 2. - 30.))
-            .top(px(44.))
+            .top(px(52.))
             .size(px(60.))
             .rounded(px(30.))
             .shadow(vec![BoxShadow {
@@ -1171,7 +1159,7 @@ impl Settings {
                 spread_radius: px(34.),
                 inset: false,
             }]);
-        div().relative().size_full().child(glow).child(
+        let page = div().relative().size_full().child(glow).child(
             div()
                 .id("scroll")
                 .size_full()
@@ -1180,7 +1168,8 @@ impl Settings {
                 .flex()
                 .flex_col()
                 .children(rows.into_iter().map(|row| div().flex_shrink_0().child(row))),
-        )
+        );
+        self.takes_files(page, colors, cx)
     }
 }
 

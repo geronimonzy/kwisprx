@@ -91,35 +91,6 @@ fn muted(colors: Palette, text: impl Into<SharedString>) -> gpui::Div {
         .child(text.into())
 }
 
-/// A card of the main page that leads to a page.
-fn tile(
-    width: f32,
-    title: &'static str,
-    line: gpui::Div,
-    button: impl IntoElement,
-    colors: Palette,
-) -> gpui::Div {
-    div()
-        .w(px(width))
-        .rounded(px(14.))
-        .bg(colors.surface)
-        .px(px(CARD_PADDING))
-        .py(px(10.))
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                .child(line),
-        )
-        .child(button)
-}
-
 fn block(colors: Palette) -> gpui::Div {
     div()
         .mx(px(SIDE))
@@ -359,82 +330,55 @@ impl Settings {
         reading
     }
 
-    /// The control of the main page that leads here; it tells how far the queue is.
-    pub(super) fn files_button(
-        &mut self,
-        colors: Palette,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        let running = (self.state.files.iter()).find(|i| i.state == FileState::Running);
-        let waiting = (self.state.files.iter()).any(Item::active);
-        let label = if running.is_some() || waiting {
-            tr("Queue  ›", "Очередь  ›")
-        } else {
-            tr("Open  ›", "Открыть  ›")
-        };
-        self.button(
-            "files-open".into(),
-            label,
-            Look::Plain,
-            colors,
-            cx,
-            |this, window, cx| this.show_page(Some(Sub::Files), window, cx),
-        )
-    }
-
-    /// What else the program has, on the main page: the ways to the files, with how far the
-    /// queue is and a place to drop files on, and to what was recognized before.
-    pub(super) fn tiles(
-        &mut self,
-        column: f32,
-        colors: Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// The bottom of the main view: the ways to the files, with how far the queue is, to
+    /// what was recognized before and to all other settings.
+    pub(super) fn ways_on(&mut self, colors: Palette, cx: &mut Context<Self>) -> AnyElement {
         let queue = summary(&self.state.files);
         let running = queue.is_some();
-        let line = queue.unwrap_or_else(|| {
-            tr(
-                "Drop recordings or videos here",
-                "Перетащите записи или ролики",
+        let label = queue.unwrap_or_else(|| tr("Transcribe a file", "Расшифровать файл").into());
+        let files = self
+            .button(
+                "files-open".into(),
+                label,
+                Look::Quiet,
+                colors,
+                cx,
+                |this, window, cx| this.show_page(Some(Sub::Files), window, cx),
             )
-            .into()
-        });
-        let button = self.files_button(colors, cx);
-        let files = tile(
-            column,
-            tr("Audio and video to text", "Аудио и видео в текст"),
-            muted(colors, line).when(running, |d| d.text_color(colors.accent_text)),
-            button,
-            colors,
-        )
-        .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-            this.show_page(Some(Sub::Files), window, cx);
-            this.file(FileAction::Add(paths.paths().to_vec()));
-        }))
-        .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(faded(colors.coral, 0.12)));
-        let open = self.button(
+            .when(running, |d| d.text_color(colors.accent_text));
+        let history = self.button(
             "history-open".into(),
-            tr("Open  ›", "Открыть  ›"),
-            Look::Plain,
+            tr("History", "История"),
+            Look::Quiet,
             colors,
             cx,
             |this, window, cx| this.show_page(Some(Sub::History), window, cx),
         );
-        let line = self.history_line();
-        let history = tile(
-            column,
-            tr("History", "История"),
-            muted(colors, line),
-            open,
-            colors,
-        );
+        // Something behind it does not work.
+        let trouble = self.trouble();
+        let more = self
+            .button(
+                "more-open".into(),
+                tr("More settings  ›", "Другие настройки  ›"),
+                Look::Quiet,
+                colors,
+                cx,
+                |this, window, cx| this.show_page(Some(Sub::More), window, cx),
+            )
+            .gap(px(8.))
+            .when(trouble, |d| {
+                d.child(div().size(px(8.)).rounded(px(4.)).bg(colors.accent_text))
+            });
         div()
             .px(px(SIDE))
-            .pb(px(GAP))
+            .py(px(8.))
             .flex()
-            .gap(px(GAP))
+            .items_center()
+            .gap(px(4.))
             .child(files)
             .child(history)
+            .child(div().flex_1())
+            .child(more)
             .into_any_element()
     }
 
@@ -451,9 +395,22 @@ impl Settings {
                 self.queue_page(colors, cx)
             }
         };
-        // Files can be dropped anywhere on the page.
+        self.takes_files(page, colors, cx)
+    }
+
+    /// Files can be dropped anywhere on this page and on the main view.
+    pub(super) fn takes_files(
+        &self,
+        page: gpui::Div,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         page.on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-            this.read_file(None, window, cx);
+            if this.page {
+                this.read_file(None, window, cx);
+            } else {
+                this.show_page(Some(Sub::Files), window, cx);
+            }
             this.file(FileAction::Add(paths.paths().to_vec()));
         }))
         .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(faded(colors.coral, 0.12)))

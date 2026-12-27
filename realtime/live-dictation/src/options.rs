@@ -4,6 +4,7 @@ use crate::{
     config::{Config, Mode, PasteMethod, Profanity},
     lang::Interface,
     remote::Remote,
+    theme::Theme,
     words::OwnWord,
 };
 
@@ -13,6 +14,7 @@ use crate::{
 pub enum Change {
     /// The language of the app itself.
     Interface(Interface),
+    Theme(Theme),
     /// The language the user speaks.
     Language(String),
     Mode(Mode),
@@ -52,6 +54,7 @@ impl Change {
     pub fn apply(self, config: &mut Config) {
         match self {
             Self::Interface(value) => config.interface = value,
+            Self::Theme(value) => config.theme = value,
             Self::Language(value) => config.language = value,
             Self::Mode(value) => config.mode = value,
             Self::Device(value) => config.audio_device = value,

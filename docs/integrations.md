@@ -5,7 +5,7 @@ The running app can turn sound into text for other programs, through a
 
 ## The local URL
 
-The page “Access for programs”, opened from the “App” card (which shows what is on), has two
+The page “Access for programs”, opened from “More settings” → “App” (which shows what is on), has two
 independent switches, both off by default: the local URL and MCP for AI agents. Both apply at
 once.
 

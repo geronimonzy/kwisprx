@@ -1,6 +1,6 @@
-//! The “The model” surface of the main view and the models page behind it.
+//! The model on the main view, the models page behind it, and where models run.
 
-use super::*;
+use super::{controls::explained, *};
 use crate::lang::{decimal, tr};
 use crate::trf;
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
         download::bytes_text,
     },
 };
-use gpui::{ElementId, linear_color_stop, linear_gradient};
+use gpui::{linear_color_stop, linear_gradient};
 use speech_core::device;
 
 /// Words for the two kinds of model.
@@ -658,7 +658,7 @@ impl Settings {
     }
 
     /// Where models compute: the choice, and what it means for the model in use.
-    fn placement(&mut self, width: f32, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn placement(&mut self, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
         let choice = Choice::parse(&self.state.config.compute);
         let listed = self.state.compute.clone();
         let devices = listed.clone().flatten().unwrap_or_default();
@@ -722,43 +722,20 @@ impl Settings {
                 .find(|c| c.1)
                 .map(|c| c.0.clone())
                 .unwrap_or_default();
-            self.dropdown(Menu::Compute, width, choices, current, colors, cx)
-                .w(px(width))
+            self.dropdown(Menu::Compute, VALUE, choices, current, colors, cx)
+                .w(px(VALUE))
                 .flex_shrink_0()
         });
-        div()
-            .mt(px(8.))
-            .pt(px(8.))
-            .border_t_1()
-            .border_color(colors.raised)
-            .min_h(px(BUTTON_HEIGHT + 9.))
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(div().child(tr("Run models on", "Где считать")))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .text_color(if bad {
-                                colors.accent_text
-                            } else {
-                                colors.muted
-                            })
-                            .child(line),
-                    ),
-            )
-            .children(list)
+        let color = if bad {
+            colors.accent_text
+        } else {
+            colors.muted
+        };
+        explained(tr("Run models on", "Где считать"), line, color).children(list)
     }
 
-    /// The main view's line about the model, with the way to the page.
-    pub(super) fn model_surface(&mut self, colors: Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// The main view's row about the model: its name is the way to the page.
+    pub(super) fn model_row(&mut self, colors: Palette, cx: &mut Context<Self>) -> gpui::Div {
         let loading = self
             .state
             .loading
@@ -778,17 +755,14 @@ impl Settings {
             )),
             _ => None,
         });
-        let name = shown.or(loading).map_or(
-            tr("No model chosen", "Модель не выбрана").to_string(),
-            |r| r.name.clone(),
-        );
+        let name = shown.or(loading).map(|r| r.name.clone());
         let remote = &self.state.config.remote;
         let api = remote.enabled.then(|| {
             crate::remote::target(&remote.url).map_or_else(|_| remote.url.clone(), |t| t.host)
         });
-        let name = match api {
+        let name = match &api {
             Some(_) => tr("Through an API", "Через API").to_string(),
-            None => name,
+            None => name.unwrap_or_default(),
         };
         let mut bad = false;
         let trait_line = if let Some(loading) = loading {
@@ -825,87 +799,37 @@ impl Settings {
             )
             .into()
         };
-        let label = if shown.or(loading).is_some() || api.is_some() {
-            tr("Change", "Сменить")
-        } else {
-            tr("Choose a model", "Выбрать модель")
+        let chosen = shown.or(loading).is_some() || api.is_some();
+        let show = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.show_page(Some(Sub::Models), window, cx)
         };
-        let look = if shown.or(loading).is_some() {
-            Look::Plain
+        let open = if chosen {
+            self.pressable("change-model", colors, cx, show)
+                .h(px(BUTTON_HEIGHT))
+                .px(px(12.))
+                .bg(colors.raised)
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(div().flex_1().min_w_0().truncate().child(name))
+                .child(div().text_color(colors.muted).child("›"))
         } else {
-            Look::Primary
+            let label = tr("Choose a model", "Выбрать модель");
+            self.button(
+                "change-model".into(),
+                label,
+                Look::Primary,
+                colors,
+                cx,
+                show,
+            )
         };
-        let open = self.button(
-            "change-model".into(),
-            label,
-            look,
-            colors,
-            cx,
-            |this, window, cx| this.show_page(Some(Sub::Models), window, cx),
-        );
-        let model_line = div()
-            .min_h(px(BUTTON_HEIGHT))
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(colors.muted)
-                                    .child(tr("MODEL", "МОДЕЛЬ")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(15.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(name),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .text_color(if bad {
-                                colors.accent_text
-                            } else {
-                                colors.muted
-                            })
-                            .child(trait_line),
-                    ),
-            )
-            .child(open);
-        let refinement = self.refinement(colors, cx);
-        let placement = self.placement(272., colors, cx);
-        div()
-            .px(px(SIDE))
-            .pt(px(GAP))
-            .pb(px(SIDE))
-            .child(
-                div()
-                    .id(ElementId::Name("model-surface".into()))
-                    .rounded(px(14.))
-                    .bg(colors.surface)
-                    .px(px(CARD_PADDING))
-                    .py(px(10.))
-                    .flex()
-                    .flex_col()
-                    .child(model_line)
-                    .children(refinement)
-                    .child(placement),
-            )
-            .into_any_element()
+        let color = if bad {
+            colors.accent_text
+        } else {
+            colors.muted
+        };
+        explained(tr("Model", "Модель"), trait_line, color).child(open.w(px(VALUE)).flex_shrink_0())
     }
 }
 
@@ -1037,7 +961,11 @@ fn refine_hint(on: bool, full: &Row, state: &refine::State, slow: bool) -> (Stri
 
 impl Settings {
     /// The switch of the second pass, with the way to the model it needs.
-    fn refinement(&mut self, colors: Palette, cx: &mut Context<Self>) -> Option<gpui::Div> {
+    pub(super) fn refinement(
+        &mut self,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
         let full = self.state.models.iter().find(|r| r.id == REFINER)?.clone();
         // The second pass is GigaAM's and knows Russian.
         if !knows(&full.speaks, &self.state.config.language) {
@@ -1091,41 +1019,16 @@ impl Settings {
             .map(|(name, label, look, action)| {
                 self.act(REFINER, name, label, look, action, colors, cx)
             });
-        Some(
-            div()
-                .mt(px(8.))
-                .pt(px(8.))
-                .border_t_1()
-                .border_color(colors.raised)
-                .min_h(px(BUTTON_HEIGHT + 9.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(div().child(tr(
-                            "Refine the text after release",
-                            "Уточнять текст после отпускания",
-                        )))
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .line_height(px(16.))
-                                .text_color(if bad {
-                                    colors.accent_text
-                                } else {
-                                    colors.muted
-                                })
-                                .child(hint),
-                        ),
-                )
-                .children(fetch)
-                .child(switch),
-        )
+        let color = if bad {
+            colors.accent_text
+        } else {
+            colors.muted
+        };
+        let label = tr(
+            "Refine the text after release",
+            "Уточнять текст после отпускания",
+        );
+        Some(explained(label, hint, color).children(fetch).child(switch))
     }
 }
 

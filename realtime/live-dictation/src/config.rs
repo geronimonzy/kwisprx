@@ -9,7 +9,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use text_cleanup::ProfanityMode;
 
-use crate::{keys::Hotkey, lang::Interface, remote::Remote, words::OwnWord};
+use crate::{keys::Hotkey, lang::Interface, remote::Remote, theme::Theme, words::OwnWord};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -69,6 +69,7 @@ pub enum DeviceKind {
 pub struct Config {
     /// The language of the app itself.
     pub interface: Interface,
+    pub theme: Theme,
     /// The language the user speaks, as ISO 639-1; "auto" is several of them.
     pub language: String,
     /// Catalogue id of the chosen model.
@@ -254,6 +255,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             interface: Interface::English,
+            theme: Theme::System,
             language: "en".into(),
             model: crate::spoken::suggested("en")[0].into(),
             models_directory: crate::models::store::default_models_directory(),
@@ -393,6 +395,11 @@ pub fn persist(path: &Path, old: &Config, new: &Config) -> Result<(), String> {
         "interface",
         old.interface != new.interface,
         value(serialized(&new.interface)),
+    );
+    change(
+        "theme",
+        old.theme != new.theme,
+        value(serialized(&new.theme)),
     );
     change(
         "language",
@@ -767,6 +774,7 @@ mod tests {
         let old = Config::load(&path).unwrap();
         assert!(old.english_terms && old.words.is_empty() && !old.refine);
         assert!(old.history);
+        assert_eq!(old.theme, Theme::System);
         assert_eq!(old.compute, "");
         assert_eq!((old.api, old.api_port, old.mcp), (false, 19660, false));
         // The switch of the updater, which is gone.
@@ -780,6 +788,7 @@ mod tests {
         );
         let new = Config {
             interface: Interface::Russian,
+            theme: Theme::Light,
             language: "de".into(),
             english_terms: false,
             refine: true,

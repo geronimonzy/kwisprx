@@ -22,6 +22,7 @@ are read to offer taking them over.
 | `english_terms` | `true` | Write builtin developer terms in Latin ([text-cleanup](../realtime/text-cleanup/README.md)). |
 | `words` | `[]` | Own words, `{ written, heard = [..] }`; they apply with `english_terms` off too. |
 | `interface` | `"en"` | The language of the app: `"en"` or `"ru"`. |
+| `theme` | `"system"` | The settings window: `"system"`, `"light"` or `"dark"`. |
 | `language` | `"en"` | The language you speak, as ISO 639-1; `"auto"` is several. |
 | `model` | `"nemotron-3.5-asr-streaming-0.6b"` | Catalogue id; the window sets it. |
 | `refine` | `false` | The [second pass](guide.md#second-pass). |

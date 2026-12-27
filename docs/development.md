@@ -61,7 +61,7 @@ language are in [`spoken.rs`](../realtime/live-dictation/src/spoken.rs).
 
 - `KWISPRX_INSTANCE=name` gives a second copy its own lock, socket, hotkey component,
   app id and autostart entry, for testing next to the installed one.
-  `KWISPRX_THEME=light|dark` and `KWISPRX_MOTION=reduce` override the system.
+  `KWISPRX_THEME=light|dark` and `KWISPRX_MOTION=reduce` override the setting and the system.
 
 ## Overlay notes
 
