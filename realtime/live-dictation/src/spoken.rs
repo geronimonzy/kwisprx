@@ -71,7 +71,8 @@ pub fn asked(code: &str) -> &str {
 /// The models to start with, the best first.
 pub fn suggested(code: &str) -> [&'static str; 3] {
     match code {
-        "ru" => [GIGAAM, REFINER, WHISPER],
+        "ru" if speech_core::ONNX => [GIGAAM, REFINER, WHISPER],
+        "ru" => [REFINER, NEMOTRON, WHISPER],
         "ja" | "ko" | "zh" | "vi" | "ar" | "hi" => [NEMOTRON, WHISPER, QWEN],
         // Parakeet does not know Turkish.
         "tr" => [NEMOTRON, WHISPER, QWEN],

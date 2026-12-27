@@ -76,11 +76,24 @@ pub fn faded(color: Rgba, alpha: f32) -> Rgba {
 }
 
 /// How fast motion is: 1 is normal, 0 none. Follows the KDE animation speed
-/// setting; `KWISPRX_MOTION=reduce` turns it off for this process.
+/// setting, on macOS “Reduce motion”; `KWISPRX_MOTION=reduce` turns it off for this process.
 pub fn motion() -> f32 {
     if std::env::var("KWISPRX_MOTION").is_ok_and(|v| v == "reduce") {
         return 0.;
     }
+    #[cfg(target_os = "macos")]
+    return if objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+    {
+        0.
+    } else {
+        1.
+    };
+    #[cfg(not(target_os = "macos"))]
+    kde_motion()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn kde_motion() -> f32 {
     let globals = crate::config::config_home().join("kdeglobals");
     std::fs::read_to_string(globals)
         .ok()
@@ -88,6 +101,7 @@ pub fn motion() -> f32 {
         .unwrap_or(1.)
 }
 
+#[cfg(any(test, not(target_os = "macos")))]
 fn animation_factor(kdeglobals: &str) -> Option<f32> {
     let mut in_kde = false;
     for line in kdeglobals.lines().map(str::trim) {

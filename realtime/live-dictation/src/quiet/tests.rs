@@ -189,7 +189,7 @@ fn quitting_and_a_killed_copy_leave_the_volume_as_it_was() {
     place.wait_empty();
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 #[test]
 fn volumes_keep_the_order_of_the_channels() {
     let sink = r#"{"name":"a","state":"RUNNING","mute":false,

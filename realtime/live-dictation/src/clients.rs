@@ -174,6 +174,9 @@ fn directories(home: Option<&Path>, path: &OsStr) -> Vec<PathBuf> {
     if cfg!(windows) {
         found.extend(std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("npm")));
     } else {
+        if cfg!(target_os = "macos") {
+            found.push("/opt/homebrew/bin".into());
+        }
         found.extend(["/usr/local/bin", "/usr/bin"].map(PathBuf::from));
     }
     found

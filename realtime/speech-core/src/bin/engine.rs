@@ -15,6 +15,10 @@ use speech_core::{create_session, gigaam, Device, ModelDescription};
 #[cfg(not(windows))]
 extern "C" {
     fn dup2(old: i32, new: i32) -> i32;
+}
+
+#[cfg(target_os = "linux")]
+extern "C" {
     fn dlopen(name: *const std::ffi::c_char, flags: i32) -> *mut std::ffi::c_void;
     fn dlsym(handle: *mut std::ffi::c_void, name: *const std::ffi::c_char)
         -> *mut std::ffi::c_void;
@@ -23,7 +27,7 @@ extern "C" {
 /// Makes CUDA sleep while the card works. By default it spins on a processor core, which
 /// costs more of the processor than recognizing on it. Without the library the load fails
 /// later and says so.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn wait_asleep() {
     const RTLD_NOW: i32 = 2;
     const BLOCKING_SYNC: u32 = 4;
@@ -45,8 +49,8 @@ fn wait_asleep() {
     }
 }
 
-/// CUDA is not offered on Windows.
-#[cfg(windows)]
+/// CUDA is offered on Linux only.
+#[cfg(not(target_os = "linux"))]
 fn wait_asleep() {}
 
 #[cfg(windows)]

@@ -1,9 +1,10 @@
 //! What the network mode of the local URL needs: its key and the addresses to give out.
 
+#[cfg(any(test, not(target_os = "macos")))]
+use std::path::Path;
 use std::{
     io,
     net::{IpAddr, Ipv4Addr},
-    path::Path,
 };
 
 /// A new key from the system's secure random source.
@@ -72,6 +73,7 @@ pub fn interfaces() -> Vec<(String, Ipv4Addr)> {
 /// Whether another device can reach the computer through this interface: a network card,
 /// something built on one, or Tailscale. Bridges of containers and virtual machines and
 /// their tunnels are not.
+#[cfg(any(test, not(target_os = "macos")))]
 fn leads_outside(sys: &Path, name: &str, depth: u8) -> bool {
     let interface = sys.join(name);
     if name.starts_with("tailscale") || interface.join("device").exists() {
@@ -122,7 +124,20 @@ pub fn interfaces() -> Vec<(String, Ipv4Addr)> {
     found
 }
 
+/// The addresses to use from another device: of the network cards, which macOS calls `en`,
+/// and of Tailscale, whose tunnel has a name like any other. Bridges of virtual machines and
+/// other tunnels are left out.
+#[cfg(target_os = "macos")]
+pub fn addresses() -> Vec<Ipv4Addr> {
+    interfaces()
+        .into_iter()
+        .filter(|&(ref name, ip)| name.starts_with("en") || in_tailscale(ip.into()))
+        .map(|(_, ip)| ip)
+        .collect()
+}
+
 /// The addresses to use from another device.
+#[cfg(not(target_os = "macos"))]
 pub fn addresses() -> Vec<Ipv4Addr> {
     let sys = Path::new("/sys/class/net");
     interfaces()

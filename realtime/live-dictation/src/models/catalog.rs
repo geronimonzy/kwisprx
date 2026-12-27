@@ -160,7 +160,12 @@ impl Catalog {
                 Err(error) => log::error!("{}: {error}", Path::new(&path).display()),
             }
         }
-        Self::bundled()
+        let mut catalog = Self::bundled();
+        if !speech_core::ONNX {
+            catalog.models.retain(|model| model.kind != Kind::Gigaam);
+            catalog.helpers.retain(|model| model.id != VOICES);
+        }
+        catalog
     }
 
     pub fn bundled() -> Self {

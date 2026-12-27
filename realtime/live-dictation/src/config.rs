@@ -1,4 +1,5 @@
-//! `~/.config/kwisprx/settings.toml`: the app's own file, never `config.env`.
+//! `~/.config/kwisprx/settings.toml`: the app's own file, never `config.env`. On macOS it is in
+//! `~/Library/Application Support/kwisprx`, with everything else the app keeps.
 
 use std::{
     io::Write as _,
@@ -23,7 +24,29 @@ pub enum PasteMethod {
     ShiftInsert,
     CtrlV,
     CtrlShiftV,
+    /// The one way of macOS, and only there.
+    CmdV,
     None,
+}
+
+impl PasteMethod {
+    /// What this system pastes with unless told otherwise.
+    const USUAL: Self = if cfg!(target_os = "macos") {
+        Self::CmdV
+    } else if cfg!(windows) {
+        Self::CtrlV
+    } else {
+        Self::ShiftInsert
+    };
+
+    /// A file from another system names keys that paste nothing here.
+    fn on_this_system(self) -> Self {
+        match self {
+            Self::None => Self::None,
+            keys if (keys == Self::CmdV) == cfg!(target_os = "macos") => keys,
+            _ => Self::USUAL,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,7 +142,16 @@ pub fn home() -> PathBuf {
         .unwrap_or_default()
 }
 
+/// `~/Library/Application Support`, whatever the environment says: a terminal has variables
+/// that an app opened from Finder does not, and both must find the same files.
+fn application_support() -> PathBuf {
+    home().join("Library/Application Support")
+}
+
 pub fn config_home() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        return application_support();
+    }
     if cfg!(windows) {
         return directory("APPDATA").unwrap_or_else(|| home().join(r"AppData\Roaming"));
     }
@@ -128,6 +160,9 @@ pub fn config_home() -> PathBuf {
 
 /// Where programs keep the data of this user on this computer.
 pub fn data_home() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        return application_support();
+    }
     if cfg!(windows) {
         return directory("LOCALAPPDATA").unwrap_or_else(|| home().join(r"AppData\Local"));
     }
@@ -141,12 +176,46 @@ pub fn runtime_home() -> Option<PathBuf> {
         std::fs::create_dir_all(&run).ok()?;
         return Some(run);
     }
+    #[cfg(target_os = "macos")]
+    return mac_runtime();
+    #[cfg(not(target_os = "macos"))]
     directory("XDG_RUNTIME_DIR")
+}
+
+/// `run` among the app's files. A socket there may be too long a path for the system when the
+/// home folder is; then the private temporary folder of this user serves.
+#[cfg(target_os = "macos")]
+fn mac_runtime() -> Option<PathBuf> {
+    use std::os::unix::{ffi::OsStrExt as _, fs::DirBuilderExt as _};
+
+    /// `sun_path` has room for 104 bytes with the closing zero.
+    const LONGEST: usize = 103;
+    let run = data_home().join("kwisprx/run");
+    let socket = run.join(format!("{}-mcp.sock", crate::instance::name()));
+    if socket.as_os_str().as_bytes().len() > LONGEST {
+        let mut name = [0u8; 1024];
+        // SAFETY: fills at most the buffer it is given and returns the length with the zero.
+        let length = unsafe {
+            libc::confstr(
+                libc::_CS_DARWIN_USER_TEMP_DIR,
+                name.as_mut_ptr().cast(),
+                1024,
+            )
+        };
+        let name = std::ffi::CStr::from_bytes_until_nul(name.get(..length)?).ok()?;
+        return Some(std::ffi::OsStr::from_bytes(name.to_bytes()).into());
+    }
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&run)
+        .ok()?;
+    Some(run)
 }
 
 /// `$XDG_STATE_HOME/kwisprx`: what the app keeps for itself between its runs.
 pub fn state_dir() -> PathBuf {
-    if cfg!(windows) {
+    if cfg!(any(windows, target_os = "macos")) {
         return data_home().join(crate::instance::name()).join("state");
     }
     directory("XDG_STATE_HOME")
@@ -155,24 +224,30 @@ pub fn state_dir() -> PathBuf {
 }
 
 fn runtime_dir() -> PathBuf {
-    if cfg!(windows) {
+    if cfg!(any(windows, target_os = "macos")) {
         return data_home().join("kwisprx");
     }
     home().join(".local/share/kwisprx")
 }
 
 /// The ONNX Runtime installed with `program`, in `lib/` beside its `bin/` (a package or
-/// `setup-dev.sh`); else the per-user one, for a program run from a build directory.
+/// `setup-dev.sh`), on macOS in the app itself; else the per-user one, for a program run from
+/// a build directory.
 fn ort_library(program: &Path) -> PathBuf {
+    let name = if cfg!(target_os = "macos") {
+        "Frameworks/libonnxruntime.dylib"
+    } else {
+        "lib/libonnxruntime.so"
+    };
     if cfg!(windows) {
         return program.with_file_name("onnxruntime.dll");
     }
     program
         .parent()
         .and_then(Path::parent)
-        .map(|prefix| prefix.join("lib/libonnxruntime.so"))
+        .map(|prefix| prefix.join(name))
         .filter(|library| library.is_file())
-        .unwrap_or_else(|| runtime_dir().join("lib/libonnxruntime.so"))
+        .unwrap_or_else(|| runtime_dir().join(name))
 }
 
 impl Default for Config {
@@ -194,11 +269,7 @@ impl Default for Config {
             stop_delay_ms: 300,
             max_seconds: 300,
             quiet_percent: 0,
-            paste: if cfg!(windows) {
-                PasteMethod::CtrlV
-            } else {
-                PasteMethod::ShiftInsert
-            },
+            paste: PasteMethod::USUAL,
             fillers: true,
             profanity: Profanity::Off,
             english_terms: true,
@@ -234,6 +305,7 @@ impl Config {
                 *path = home().join(rest);
             }
         }
+        config.paste = config.paste.on_this_system();
         config.hotkey.parse::<Hotkey>()?;
         if !(1..=8).contains(&config.threads) {
             return Err("threads must be 1..8".into());
@@ -540,10 +612,15 @@ mod tests {
     fn the_runtime_beside_the_program_comes_first() {
         let prefix = std::env::temp_dir().join(format!("kwisprx-prefix-{}", std::process::id()));
         let program = prefix.join("bin/kwisprx");
-        let library = prefix.join("lib/libonnxruntime.so");
-        let user = super::runtime_dir().join("lib/libonnxruntime.so");
+        let name = if cfg!(target_os = "macos") {
+            "Frameworks/libonnxruntime.dylib"
+        } else {
+            "lib/libonnxruntime.so"
+        };
+        let library = prefix.join(name);
+        let user = super::runtime_dir().join(name);
         assert_eq!(super::ort_library(&program), user);
-        std::fs::create_dir_all(prefix.join("lib")).unwrap();
+        std::fs::create_dir_all(library.parent().unwrap()).unwrap();
         std::fs::write(&library, b"").unwrap();
         assert_eq!(super::ort_library(&program), library);
         std::fs::remove_dir_all(prefix).unwrap();
@@ -564,6 +641,8 @@ mod tests {
         assert_eq!((c.fillers, c.profanity), (true, Profanity::Off));
         let paste = if cfg!(windows) {
             PasteMethod::CtrlV
+        } else if cfg!(target_os = "macos") {
+            PasteMethod::CmdV
         } else {
             PasteMethod::ShiftInsert
         };
@@ -586,7 +665,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.mode, Mode::Toggle);
-        assert_eq!(c.paste, PasteMethod::CtrlShiftV);
+        let paste = if cfg!(target_os = "macos") {
+            PasteMethod::CmdV
+        } else {
+            PasteMethod::CtrlShiftV
+        };
+        assert_eq!(c.paste, paste);
         assert_eq!(c.profanity, Profanity::Mask);
         assert_eq!(c.model_directory, home().join("m"));
         for bad in [
@@ -602,6 +686,18 @@ mod tests {
     }
 
     #[test]
+    fn paste_keys_of_another_system_become_the_usual_ones() {
+        let paste = |text| Config::parse(text).unwrap().paste;
+        assert_eq!(paste("paste = \"none\""), PasteMethod::None);
+        let foreign = if cfg!(target_os = "macos") {
+            "paste = \"shift-insert\""
+        } else {
+            "paste = \"cmd-v\""
+        };
+        assert_eq!(paste(foreign), Config::default().paste);
+    }
+
+    #[test]
     fn changes_are_saved_without_losing_the_file() {
         let path = temporary("changes");
         std::fs::write(&path, "# mine\nhotkey = \"F8\" # keep\nthreads = 2\n").unwrap();
@@ -610,7 +706,7 @@ mod tests {
             hotkey: "Ctrl+F19".into(),
             mode: Mode::Toggle,
             audio_device: "a \"b\"".into(),
-            paste: PasteMethod::CtrlShiftV,
+            paste: PasteMethod::None,
             stop_delay_ms: 450,
             fillers: false,
             profanity: Profanity::Remove,

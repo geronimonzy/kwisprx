@@ -69,7 +69,8 @@ they name a local model, and the page says that recordings go to its address.
 `kwisprx mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on
 stdin and stdout, so that Claude Code, Codex, T3 Code and other agents can turn audio files
 into text. It is a client of the running app over a private socket,
-`$XDG_RUNTIME_DIR/kwisprx-mcp.sock`, which only this user can open: “MCP for AI agents”
+`$XDG_RUNTIME_DIR/kwisprx-mcp.sock`, which only this user can open (on macOS
+`~/Library/Application Support/kwisprx/run/kwisprx-mcp.sock`): “MCP for AI agents”
 must be on. When the app cannot be reached, the agent is told whether it is closed, running
 with that switch off, or silent. The URL switch and port do not matter to it. It needs no display, loads no model,
 logs nothing and never starts the app or touches the microphone.

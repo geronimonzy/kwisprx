@@ -27,7 +27,7 @@ use crate::{
     devices::{self, Device},
     files::{self, media::Tools, text},
     history::{self, History},
-    hotkey, http, lan,
+    hotkey, http, keys, lan,
     models::{
         self, Library, Report,
         catalog::{Catalog, DIARIZER, GIGAAM, Kind, REFINER, VOICES},
@@ -534,7 +534,7 @@ impl Dictation {
                 Some(true) => trf!(
                     "Ready: {} ({})",
                     "Готово: {} ({})",
-                    wanted.hotkey,
+                    keys::printed(&wanted.hotkey).collect::<Vec<_>>().join("+"),
                     match wanted.mode {
                         Mode::Hold => tr("hold", "удерживать"),
                         Mode::Toggle => tr("press", "по нажатию"),
@@ -607,6 +607,8 @@ impl Dictation {
             }),
             file_error: self.file_error.clone(),
             save_error: self.save_error.clone(),
+            #[cfg(target_os = "macos")]
+            missing: crate::permissions::missing(self.options.wanted.paste),
             level: self.level,
             meter_frame: self.meter_frame,
             meter_left: self.meter_left,
@@ -783,7 +785,9 @@ impl Dictation {
             }
             Err(error) => {
                 log::warn!("microphone check: {error}");
-                self.meter_error = Some(tr("No microphone", "Нет микрофона").into());
+                self.meter_error = Some(
+                    refusal(&error).unwrap_or_else(|| tr("No microphone", "Нет микрофона").into()),
+                );
             }
         }
     }
@@ -858,6 +862,8 @@ impl Dictation {
         self.refresh_compute();
         if let Some(window) = self.window.get() {
             let asked = cx.update(|cx| {
+                #[cfg(target_os = "macos")]
+                settings::come_forward(cx);
                 window
                     .update(cx, |_, window, _| window.activate_window())
                     .is_ok()
@@ -1273,11 +1279,16 @@ impl Dictation {
                 self.after(SILENT_SOURCE, Event::SilenceCheck(id), cx);
             }
             Err(error) => {
-                log::error!("parec: {error}");
-                let _ = self.sender.unbounded_send(Event::Input(Input::AudioLost {
-                    id,
-                    heard_audio: false,
-                }));
+                log::error!("microphone: {error}");
+                let _ = self
+                    .sender
+                    .unbounded_send(Event::Input(match refusal(&error) {
+                        Some(message) => Input::Refused { id, message },
+                        None => Input::AudioLost {
+                            id,
+                            heard_audio: false,
+                        },
+                    }));
             }
         }
     }
@@ -1453,6 +1464,10 @@ impl Dictation {
                 if self.capturing {
                     self.end_capture(None);
                 }
+                #[cfg(target_os = "macos")]
+                if !self.opening.get() {
+                    crate::front::give_back();
+                }
             }
             Event::ErrorExpired(shown) => {
                 if shown == self.shown {
@@ -1503,6 +1518,13 @@ impl Dictation {
     }
 }
 
+/// What to tell the user if the system does not let the app use the microphone; only macOS says
+/// that about it.
+fn refusal(error: &std::io::Error) -> Option<String> {
+    (cfg!(target_os = "macos") && error.kind() == std::io::ErrorKind::PermissionDenied)
+        .then(|| error.to_string())
+}
+
 /// Short enough for the settings window; the log has the whole error.
 fn broken_file(error: &str) -> String {
     // The rest of a parse error quotes the file, which may hold a key.
@@ -1534,7 +1556,8 @@ fn describe(input: &Input) -> String {
 
 /// What a second start asks of the running copy.
 pub enum Launch {
-    /// Plain `kwisprx`: the window is opened only in a running copy.
+    /// Plain `kwisprx`: the window is opened only in a running copy. On macOS always: opened
+    /// from Finder, an app gets no arguments.
     Plain,
     /// The menu entry: show the window either way.
     Settings,
@@ -1565,14 +1588,15 @@ pub fn run(
         };
     };
     match launch {
-        Launch::Settings => {
+        Launch::Plain if !cfg!(target_os = "macos") => {}
+        Launch::Plain | Launch::Settings => {
             let _ = sender.unbounded_send(Event::ShowSettings);
         }
         Launch::Transcribe(paths) => {
             let _ = sender.unbounded_send(Event::File(FileAction::Add(paths)));
             let _ = sender.unbounded_send(Event::ShowFiles);
         }
-        Launch::Plain | Launch::Background => {}
+        Launch::Background => {}
     }
     if let Some(error) = &file_error {
         let first = error.lines().next().unwrap_or_default();
@@ -1692,7 +1716,20 @@ pub fn run(
     let tray = tray::spawn(sender.clone(), tray_view.clone());
     let file_error = file_error.as_deref().map(broken_file);
 
-    gpui_platform::application()
+    #[cfg(target_os = "macos")]
+    let application = {
+        let reopened = sender.clone();
+        // No icon in the Dock. Opened once more from Finder, the app shows its window.
+        let application =
+            gpui_platform::application().with_windowing(gpui::WindowingRequest::Headless);
+        application.on_reopen(move |_| {
+            let _ = reopened.unbounded_send(Event::ShowSettings);
+        });
+        application
+    };
+    #[cfg(not(target_os = "macos"))]
+    let application = gpui_platform::application();
+    application
         // The overlay window is destroyed on hide; the app lives on.
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {

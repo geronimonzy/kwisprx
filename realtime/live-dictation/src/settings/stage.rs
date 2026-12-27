@@ -121,7 +121,7 @@ fn word(word: &Word, index: usize, now: &Moment, still: bool, window: &Window) -
 
 /// The parts of a spec as they stand on the caps.
 fn parts(spec: &str) -> Vec<String> {
-    spec.split('+').map(str::to_string).collect()
+    printed(spec).map(str::to_string).collect()
 }
 
 /// A keycap with depth; `down` is how far it is pressed, `glow` how lit.

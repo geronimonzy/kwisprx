@@ -42,7 +42,8 @@ fn keys(method: PasteMethod) -> &'static [&'static str] {
         PasteMethod::ShiftInsert => &["42:1", "110:1", "110:0", "42:0"],
         PasteMethod::CtrlV => &["29:1", "47:1", "47:0", "29:0"],
         PasteMethod::CtrlShiftV => &["29:1", "42:1", "47:1", "47:0", "42:0", "29:0"],
-        PasteMethod::None => &[],
+        // Cmd+V is for macOS: the settings of this system never hold it.
+        PasteMethod::CmdV | PasteMethod::None => &[],
     }
 }
 

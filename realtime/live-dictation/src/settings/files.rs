@@ -1212,6 +1212,8 @@ impl Settings {
                 move |this, _, _| {
                     let opener = if cfg!(windows) {
                         "explorer"
+                    } else if cfg!(target_os = "macos") {
+                        "open"
                     } else {
                         "xdg-open"
                     };

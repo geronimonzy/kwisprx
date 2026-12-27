@@ -11,13 +11,26 @@ set -euo pipefail
   sed -n '2,/^set /{/^#/s/^# \{0,1\}//p}' "$0" >&2
   exit 2
 }
-[[ $(uname -m) == x86_64 ]] || {
-  echo "this script knows the engine for x86_64 only" >&2
-  exit 1
-}
 version=0.6.0
-name=transcribe-native-$version-linux-x86_64-cpu-vulkan
-sum=6c5825c73f98f7413c66450fabb31e9c3213434f9491356aa78e09ea8964da6d
+case $(uname -sm) in
+  "Linux x86_64")
+    name=linux-x86_64-cpu-vulkan
+    sum=6c5825c73f98f7413c66450fabb31e9c3213434f9491356aa78e09ea8964da6d
+    ;;
+  "Darwin x86_64")
+    name=macos-x86_64-cpu
+    sum=0b5382a82b973c6d2bed58a6fb309af0eb863fc3296a220d5f548dc2c7c3967f
+    ;;
+  "Darwin arm64")
+    name=macos-arm64-metal
+    sum=fd0449374270bf29e38669dbb503d9ab646b0ee6f04a6fff208f2e76c41bde2a
+    ;;
+  *)
+    echo "this script knows no engine for $(uname -sm)" >&2
+    exit 1
+    ;;
+esac
+name=transcribe-native-$version-$name
 
 [[ $(cat "$1/sum" 2>/dev/null) != "$sum" ]] || exit 0
 mkdir -p "$(dirname "$1")"
@@ -29,7 +42,15 @@ if [[ -z $tgz ]]; then
   curl -fL --retry 3 --retry-all-errors -sS -o "$tgz" \
     "https://github.com/handy-computer/transcribe.cpp/releases/download/v$version/$name.tar.gz"
 fi
-echo "$sum  $tgz" | sha256sum --check --quiet --strict
+# What macOS calls sha256sum takes other options.
+if [[ $(uname -s) == Linux ]]; then
+  echo "$sum  $tgz" | sha256sum --check --quiet --strict
+else
+  echo "$sum  $tgz" | shasum -a 256 --check --status || {
+    echo "$tgz has another checksum" >&2
+    exit 1
+  }
+fi
 mkdir "$new/lib"
 tar -xzf "$tgz" -C "$new/lib" --strip-components=1
 rm -f "$new/engine.tgz"

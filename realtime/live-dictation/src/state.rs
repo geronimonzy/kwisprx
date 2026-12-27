@@ -29,6 +29,11 @@ pub enum Input {
     Cancel,
     MaxReached(u64),
     StopDelayElapsed(u64),
+    /// The microphone may not be used, and why.
+    Refused {
+        id: u64,
+        message: String,
+    },
     /// The recognizer has produced text for this dictation.
     Heard(u64),
     /// The audio source ended by itself; `heard_audio` tells whether it ever delivered.
@@ -267,6 +272,7 @@ impl Machine {
                     self.fail(tr("No microphone", "Нет микрофона"))
                 }
             }
+            Input::Refused { id, message } if id == self.id && capturing => self.fail(&message),
             Input::Failed { id, failure } if id == self.id && working => self.fail(match failure {
                 Failure::Model => tr("The model is not ready", "Модель не готова"),
                 Failure::Recognition => tr("Transcription failed", "Ошибка распознавания"),

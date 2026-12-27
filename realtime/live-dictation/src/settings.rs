@@ -25,8 +25,8 @@ use std::{
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, BoxShadow, Context, CursorStyle, Decorations, Entity,
     FocusHandle, FontFeatures, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
-    KeyUpEvent, MouseButton, ParentElement as _, Pixels, Render, ResizeEdge, ScrollHandle,
-    SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
+    KeyUpEvent, ModifiersChangedEvent, MouseButton, ParentElement as _, Pixels, Render, ResizeEdge,
+    ScrollHandle, SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
     TitlebarOptions, Window, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
     WindowControlArea, WindowDecorations, WindowOptions, div, point, prelude::FluentBuilder as _,
     px, rgb,
@@ -42,7 +42,7 @@ use crate::{
     devices::Device,
     http::Refused,
     instance,
-    keys::{Press, spec_of},
+    keys::{Press, printed, spec_of},
     models::Row,
     options::Change,
     refine,
@@ -68,8 +68,12 @@ const SCREEN_MARGIN: f32 = 80.;
 /// about devices and models arrive a moment later.
 const FITTING: Duration = Duration::from_secs(5);
 /// The invisible margin around it that holds the shadow and the resize edges.
-/// Windows draws the shadow itself, outside the window.
-const SHADOW: f32 = if cfg!(windows) { 0. } else { 24. };
+/// Windows and macOS draw the shadow themselves, outside the window.
+const SHADOW: f32 = if cfg!(any(windows, target_os = "macos")) {
+    0.
+} else {
+    24.
+};
 const RADIUS: f32 = 16.;
 const EDGE: f32 = 8.;
 // The grid every page keeps to. The main view has two columns: `SIDE` from the edges,
@@ -81,6 +85,8 @@ const CARD_PADDING: f32 = 14.;
 const ROW: f32 = 40.;
 /// How far the box of a text-only button hangs past an edge, so that its words end on it.
 const QUIET_INSET: f32 = 12.;
+/// The room of the three round buttons that macOS puts on the strip.
+const LIGHTS: f32 = 76.;
 /// Between the title of a card and its first row.
 const TITLE_GAP: f32 = 6.;
 /// The height of a button, a dropdown, a pill, a slider.
@@ -112,6 +118,9 @@ pub struct State {
     /// The config file cannot be read; it is left alone.
     pub file_error: Option<String>,
     pub save_error: Option<String>,
+    /// What macOS does not let the app do yet.
+    #[cfg(target_os = "macos")]
+    pub missing: Vec<crate::permissions::Missing>,
     /// Level of the microphone check while it runs.
     pub level: Option<f32>,
     /// Counts the levels, so that equal ones are told apart.
@@ -711,6 +720,10 @@ impl Settings {
             }
         }
         match key {
+            "w" if cfg!(target_os = "macos") && held.platform => {
+                window.remove_window();
+                cx.stop_propagation();
+            }
             "tab" if !commanding => {
                 self.close_menu(window, cx);
                 if held.shift {
@@ -762,6 +775,17 @@ impl Settings {
         }
     }
 
+    /// macOS does not tell of a release while Cmd is held, so that of Cmd counts too.
+    fn modifiers(&mut self, event: &ModifiersChangedEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if cfg!(target_os = "macos")
+            && !event.modifiers.platform
+            && self.capturing
+            && let Some(spec) = self.captured.take()
+        {
+            self.end_capture(Some(spec), cx);
+        }
+    }
+
     fn key_up(&mut self, _: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         if !self.capturing {
             return;
@@ -782,9 +806,25 @@ impl Settings {
             return None;
         }
         let reset = self.state.file_error.is_some().then(|| {
-            self.pressable("reset", colors, cx, |this, _, _| {
+            let label = tr("Reset settings", "Сбросить настройки");
+            self.coral_button("reset", label, colors, cx, |this, _, _| {
                 this.send(Event::ResetSettings)
             })
+            .into_any_element()
+        });
+        Some(notice(colors, errors, reset))
+    }
+
+    /// The button of a banner.
+    fn coral_button(
+        &mut self,
+        id: &'static str,
+        label: &'static str,
+        colors: Palette,
+        cx: &mut Context<Self>,
+        press: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
+        self.pressable(id, colors, cx, press)
             .flex_shrink_0()
             .h(px(36.))
             .px(px(14.))
@@ -796,32 +836,35 @@ impl Settings {
             .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .focus_visible(move |style| style.border_color(colors.text))
-            .child(tr("Reset settings", "Сбросить настройки"))
-        });
-        Some(
-            div()
-                .mx(px(SIDE))
-                .mb(px(8.))
-                .px(px(14.))
-                .py(px(10.))
-                .rounded(px(12.))
-                .bg(faded(colors.coral, 0.16))
-                .text_color(colors.text)
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .children(errors.into_iter().map(|e| div().child(e))),
-                )
-                .children(reset)
-                .into_any_element(),
-        )
+            .child(label)
+    }
+
+    /// What macOS has to be told to allow, with the way there.
+    #[cfg(target_os = "macos")]
+    fn permissions(&mut self, colors: Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use crate::permissions::{self, Missing};
+
+        let missing = self.state.missing.clone();
+        (missing.into_iter())
+            .map(|missing| {
+                let (id, text) = match missing {
+                    Missing::Microphone => ("allow-microphone", tr(
+                        "macOS does not let kwisprx use the microphone. Turn kwisprx on in System Settings → Privacy & Security → Microphone.",
+                        "macOS не даёт kwisprx микрофон. Включите kwisprx в Системных настройках → Конфиденциальность и безопасность → Микрофон.",
+                    )),
+                    Missing::Paste => ("allow-paste", tr(
+                        "To paste the text for you, kwisprx has to press Cmd+V. Turn it on in System Settings → Privacy & Security → Accessibility. Until then the text stays on the clipboard.",
+                        "Чтобы вставлять текст, kwisprx должен нажимать Cmd+V. Включите его в Системных настройках → Конфиденциальность и безопасность → Универсальный доступ. До этого текст остаётся в буфере обмена.",
+                    )),
+                };
+                let open = self
+                    .coral_button(id, tr("Open settings", "Открыть настройки"), colors, cx, move |_, _, _| {
+                        permissions::open(missing)
+                    })
+                    .into_any_element();
+                notice(colors, vec![text.into()], Some(open))
+            })
+            .collect()
     }
 
     /// The draggable strip that replaces the title bar.
@@ -843,7 +886,11 @@ impl Settings {
         div()
             .h(px(42.))
             .flex_shrink_0()
-            .pl(px(SIDE + CARD_PADDING))
+            .pl(px(if cfg!(target_os = "macos") {
+                LIGHTS
+            } else {
+                SIDE + CARD_PADDING
+            }))
             .pr(px(SIDE))
             .flex()
             .items_center()
@@ -869,7 +916,8 @@ impl Settings {
                             .text_color(colors.muted)
                             .child(trf!("Version {}", "Версия {}", crate::VERSION)),
                     )
-                    .child(close),
+                    // macOS has its own button for it, on the other side.
+                    .children((!cfg!(target_os = "macos")).then_some(close)),
             )
     }
 
@@ -971,6 +1019,32 @@ impl Settings {
     }
 }
 
+/// The banner over the main view, with a button if something can be done.
+fn notice(colors: Palette, lines: Vec<String>, button: Option<AnyElement>) -> AnyElement {
+    div()
+        .mx(px(SIDE))
+        .mb(px(8.))
+        .px(px(14.))
+        .py(px(10.))
+        .rounded(px(12.))
+        .bg(faded(colors.coral, 0.16))
+        .text_color(colors.text)
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .children(lines.into_iter().map(|line| div().child(line))),
+        )
+        .children(button)
+        .into_any_element()
+}
+
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(is_dark(window.appearance()));
@@ -1033,6 +1107,7 @@ impl Render for Settings {
             .track_focus(&self.root)
             .capture_key_down(cx.listener(Self::key_down))
             .capture_key_up(cx.listener(Self::key_up))
+            .on_modifiers_changed(cx.listener(Self::modifiers))
             .on_mouse_move(cx.listener(Self::drag))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::drop_slider))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::drop_slider));
@@ -1074,6 +1149,8 @@ impl Settings {
     ) -> gpui::Div {
         let mut rows: Vec<AnyElement> = Vec::new();
         rows.extend(self.banner(colors, cx));
+        #[cfg(target_os = "macos")]
+        rows.extend(self.permissions(colors, cx));
         let warned = !rows.is_empty();
         rows.push(self.stage(warned, inner, column, colors, window, cx));
         rows.push(self.tiles(column, colors, cx));
@@ -1107,6 +1184,13 @@ impl Settings {
     }
 }
 
+/// An app without a Dock icon is not brought to the front by its window alone.
+#[cfg(target_os = "macos")]
+pub fn come_forward(cx: &App) {
+    crate::front::remember();
+    cx.activate(true);
+}
+
 /// Opens the window; the handle arrives through `done`.
 pub fn open(
     state: State,
@@ -1124,7 +1208,7 @@ pub fn open(
         titlebar: Some(TitlebarOptions {
             title: Some(title().into()),
             appears_transparent: true,
-            ..Default::default()
+            traffic_light_position: Some(point(px(14.), px(14.))),
         }),
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
         window_min_size: Some(Size::new(
@@ -1136,6 +1220,8 @@ pub fn open(
         app_id: Some(instance::app_id()),
         ..Default::default()
     };
+    #[cfg(target_os = "macos")]
+    come_forward(cx);
     let opened = cx.open_window(options, move |window, cx| {
         window.set_window_title(title());
         cx.new(|cx| Settings::new(state, sender, window, cx))

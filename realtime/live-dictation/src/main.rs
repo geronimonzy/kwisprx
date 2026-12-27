@@ -1,5 +1,5 @@
 //! Live dictation: hold a key, watch the text grow, release, paste. For KDE on Wayland, and
-//! for Windows, whose own modules are in `win/`.
+//! for Windows and macOS, whose own modules are in `win/` and `mac/`.
 
 // Started from the menu or at login, it has no console window; `main` borrows the one of a
 // terminal.
@@ -7,29 +7,42 @@
 
 mod app;
 #[cfg_attr(windows, path = "win/audio.rs")]
+#[cfg_attr(target_os = "macos", path = "mac/audio.rs")]
 mod audio;
 #[cfg_attr(windows, path = "win/autostart.rs")]
+#[cfg_attr(target_os = "macos", path = "mac/autostart.rs")]
 mod autostart;
 mod clients;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 mod clipboard;
 mod compute;
 mod config;
 mod control;
+#[cfg(target_os = "macos")]
+#[path = "mac/coreaudio.rs"]
+mod coreaudio;
 mod cuda;
 #[cfg_attr(windows, path = "win/devices.rs")]
+#[cfg_attr(target_os = "macos", path = "mac/devices.rs")]
 mod devices;
 mod files;
+#[cfg(target_os = "macos")]
+#[path = "mac/front.rs"]
+mod front;
 mod history;
 #[cfg_attr(windows, path = "win/hotkey.rs")]
+#[cfg_attr(target_os = "macos", path = "mac/hotkey.rs")]
 mod hotkey;
 mod http;
 mod instance;
 mod keys;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 mod keystate;
 mod lan;
 mod lang;
+#[cfg(target_os = "macos")]
+#[path = "mac/layout.rs"]
+mod layout;
 mod live;
 mod mcp;
 mod models;
@@ -37,7 +50,11 @@ mod moved;
 mod options;
 mod overlay;
 #[cfg_attr(windows, path = "win/paste.rs")]
+#[cfg_attr(target_os = "macos", path = "mac/paste.rs")]
 mod paste;
+#[cfg(target_os = "macos")]
+#[path = "mac/permissions.rs"]
+mod permissions;
 mod quiet;
 mod recognizer;
 mod refine;
@@ -50,7 +67,10 @@ mod spoken;
 mod state;
 mod theme;
 #[cfg_attr(windows, path = "win/tray.rs")]
+#[cfg_attr(target_os = "macos", path = "mac/tray.rs")]
 mod tray;
+#[cfg(any(windows, target_os = "macos"))]
+mod tray_menu;
 mod wav;
 mod words;
 
@@ -93,6 +113,20 @@ fn logger() {
         )
     })
     .init();
+}
+
+/// An app opened from Finder has only the system's own folders in its `PATH`; ffmpeg and the
+/// AI agents are where the package managers put them.
+#[cfg(target_os = "macos")]
+fn path_with_packages() -> std::ffi::OsString {
+    let mut path = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
+    for folder in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"] {
+        if !std::env::split_paths(&path).any(|known| known == *folder) {
+            path.push(":");
+            path.push(folder);
+        }
+    }
+    path
 }
 
 fn run(mut args: Vec<String>) -> Result<(), String> {
@@ -160,7 +194,8 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
         Some(path) => std::path::absolute(path).map_err(|e| e.to_string())?,
         None => Config::default_path(),
     };
-    if path == Config::default_path() {
+    // The old name never ran on a Mac.
+    if path == Config::default_path() && !cfg!(target_os = "macos") {
         moved::bring();
     }
     let loaded = Config::load(&path);
@@ -177,6 +212,8 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
     };
     // SAFETY: no other thread exists yet.
     unsafe {
+        #[cfg(target_os = "macos")]
+        std::env::set_var("PATH", path_with_packages());
         std::env::set_var("ORT_DYLIB_PATH", &config.ort_library);
         if !config.gpu_id.is_empty() {
             std::env::set_var("GPUI_DEVICE_ID", &config.gpu_id);

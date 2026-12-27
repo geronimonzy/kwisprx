@@ -129,12 +129,12 @@ fn missing_file(component: &Path) -> Option<String> {
 }
 
 /// The component exists for Linux only.
-#[cfg(windows)]
+#[cfg(not(target_os = "linux"))]
 fn loadable(_: &str) -> bool {
     false
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn loadable(library: &str) -> bool {
     let Ok(name) = std::ffi::CString::new(library) else {
         return false;
@@ -158,6 +158,15 @@ fn decide(
     let Choice::Card { pci, uuid, name } = choice else {
         return Cuda::Off;
     };
+    if cfg!(target_os = "macos") {
+        return Cuda::Blocked(
+            tr(
+                "on a Mac it works on the processor only",
+                "на Mac он работает только на процессоре",
+            )
+            .into(),
+        );
+    }
     let Some(card) = find(cards, pci, uuid) else {
         return Cuda::Blocked(if name.contains("NVIDIA") {
             tr(
@@ -265,8 +274,9 @@ pub fn noted(session: Box<dyn StreamingSession>, note: &str) -> Box<dyn Streamin
     })
 }
 
-// The driver's files are named by PCI addresses, which cannot be file names on Windows.
-#[cfg(all(test, not(windows)))]
+// The driver's files are named by PCI addresses, which cannot be file names on Windows, and
+// there are no NVIDIA cards in Macs.
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

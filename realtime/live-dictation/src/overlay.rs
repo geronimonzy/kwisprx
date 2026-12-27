@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 use gpui::layer_shell::*;
 use gpui::{
     App, AppContext as _, Bounds, Div, HighlightStyle, IntoElement, ParentElement as _, Render,
@@ -311,13 +311,13 @@ fn close(window: WindowHandle<Overlay>, cx: &mut App) {
 }
 
 /// Where the panel goes; the layer shell anchors it by itself.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn corner(_: Size<gpui::Pixels>, _: &App) -> gpui::Point<gpui::Pixels> {
     point(px(0.), px(0.))
 }
 
-/// The bottom right corner of the main screen, above the taskbar.
-#[cfg(windows)]
+/// The bottom right corner of the main screen, above the taskbar or beside the Dock.
+#[cfg(not(target_os = "linux"))]
 fn corner(size: Size<gpui::Pixels>, cx: &App) -> gpui::Point<gpui::Pixels> {
     let Some(screen) = cx.primary_display().map(|d| d.visible_bounds()) else {
         return point(px(0.), px(0.));
@@ -378,6 +378,39 @@ fn bare(window: windows::Win32::Foundation::HWND) {
     }
 }
 
+/// The system's window. A closed one is only released later, so it stays valid here.
+#[cfg(target_os = "macos")]
+fn handle(window: &Window) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        // SAFETY: GPUI hands out the view of a live window, on the main thread.
+        RawWindowHandle::AppKit(handle) => {
+            unsafe { handle.ns_view.cast::<objc2_app_kit::NSView>().as_ref() }.window()
+        }
+        _ => None,
+    }
+}
+
+/// The panel takes neither clicks nor the focus, has no title bar and no shadow of a window,
+/// and is there on every space, whichever app is in front. GPUI hears of the new style during
+/// the call, so it must not be busy with an update.
+#[cfg(target_os = "macos")]
+fn bare(window: objc2::rc::Retained<objc2_app_kit::NSWindow>) {
+    use objc2_app_kit::{NSWindowCollectionBehavior as Behavior, NSWindowStyleMask as Style};
+
+    window.setStyleMask(Style::Borderless | Style::NonactivatingPanel);
+    window.setHasShadow(false);
+    window.setIgnoresMouseEvents(true);
+    window.setHidesOnDeactivate(false);
+    window.setCollectionBehavior(
+        Behavior::CanJoinAllSpaces
+            | Behavior::FullScreenAuxiliary
+            | Behavior::Stationary
+            | Behavior::IgnoresCycle,
+    );
+}
+
 impl Controller {
     pub fn show(&self, view: View, cx: &mut App) {
         *self.view.borrow_mut() = view;
@@ -405,9 +438,9 @@ impl Controller {
             })),
             app_id: Some(instance::app_id()),
             window_background: WindowBackgroundAppearance::Transparent,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             kind: WindowKind::PopUp,
-            #[cfg(not(windows))]
+            #[cfg(target_os = "linux")]
             kind: WindowKind::LayerShell(LayerShellOptions {
                 namespace: instance::name(),
                 layer: Layer::Overlay,
@@ -429,7 +462,7 @@ impl Controller {
         let slot = self.slot.clone();
         cx.spawn(async move |cx| {
             let opened = opened.await;
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             if let Ok(Ok(Some(window))) = (opened.as_ref())
                 .map(|opened| cx.update(|cx| opened.update(cx, |_, window, _| handle(window))))
             {
