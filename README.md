@@ -22,7 +22,8 @@ The first start asks for a language and offers the models for it. The download r
 | | Parakeet TDT v3 | after you release the key | 740 MB |
 | | Whisper large-v3-turbo | after you release the key, best with a graphics card | 886 MB |
 | Russian | GigaAM-v4 | while you speak | 252 MB |
-| Russian, on a Mac with an Intel processor | GigaAM-v4 full, Nemotron | | 255–751 MB |
+| Russian, on a Mac with an Intel processor | Nemotron 3.5 Streaming | while you speak | 751 MB |
+| | GigaAM-v4 full | after you release the key | 255 MB |
 | Arabic, Chinese, Hindi, Japanese, Korean, Turkish, Vietnamese | Nemotron, Whisper or Qwen3-ASR | | 0.8–1.5 GB |
 
 A small check on English recordings (Mini LibriSpeech, processor only, Core i9-9900KF): Nemotron got

@@ -1,5 +1,5 @@
-# Builds kwisprx.app for both kinds of Mac, each on a Mac of its kind, and tries it there. The zips
-# are in the artifacts of the run. By hand from the Actions tab, or after a change of the build.
+# Runs the tests on both kinds of Mac, and builds kwisprx.app for each on a Mac of its kind and tries
+# it there. The zips are in the artifacts of the run. By hand from the Actions tab, or after a change of the build.
 name: Mac app
 
 on:
@@ -18,6 +18,24 @@ defaults:
     shell: bash
 
 jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - working-directory: realtime
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          scripts/fetch-engine.sh target/ready-engine
+          export TRANSCRIBE_DIR=$PWD/target/ready-engine
+          cargo +1.100.1 test --locked --features speech-core/transcribe-cpp
+
   app:
     strategy:
       fail-fast: false

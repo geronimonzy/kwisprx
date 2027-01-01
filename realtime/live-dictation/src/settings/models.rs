@@ -533,8 +533,7 @@ impl Settings {
                     .px(px(SIDE + 14.))
                     .pb(px(4.))
                     .child(
-                        tr("You need a model to dictate. Pick the language you speak and download the suggested one. It works without the internet afterwards.", "Чтобы диктовать, нужна модель. Начните с GigaAM-v4: \
-                         она работает без видеокарты и без интернета."),
+                        tr("You need a model to dictate. Pick the language you speak and download the suggested one. It works without the internet afterwards.", "Чтобы диктовать, нужна модель. Выберите язык, на котором говорите, и скачайте предложенную. Дальше она работает без интернета."),
                     )
                     .into_any_element(),
             );

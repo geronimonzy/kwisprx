@@ -72,7 +72,8 @@ pub fn asked(code: &str) -> &str {
 pub fn suggested(code: &str) -> [&'static str; 3] {
     match code {
         "ru" if speech_core::ONNX => [GIGAAM, REFINER, WHISPER],
-        "ru" => [REFINER, NEMOTRON, WHISPER],
+        // The live GigaAM-v4 does not run here, and the full one shows nothing during speech.
+        "ru" => [NEMOTRON, REFINER, WHISPER],
         "ja" | "ko" | "zh" | "vi" | "ar" | "hi" => [NEMOTRON, WHISPER, QWEN],
         // Parakeet does not know Turkish.
         "tr" => [NEMOTRON, WHISPER, QWEN],
@@ -97,6 +98,14 @@ mod tests {
                 let model = catalog.get(id).unwrap_or_else(|| panic!("no model {id}"));
                 assert!(model.knows(code), "{id} does not know {code}");
             }
+        }
+    }
+
+    #[test]
+    fn the_first_model_shows_text_during_speech() {
+        let catalog = Catalog::bundled();
+        for code in ["en", "ru", SEVERAL] {
+            assert!(catalog.get(suggested(code)[0]).unwrap().live, "{code}");
         }
     }
 

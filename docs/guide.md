@@ -299,8 +299,8 @@ What differs from Linux:
 - Files of other formats than WAV need `ffmpeg`: `brew install ffmpeg`.
 - On Apple silicon GGUF models run on the graphics (Metal) and GigaAM-v4 on the processor. On an Intel Mac
   everything runs on the processor, and the live GigaAM-v4, its second pass and “Remembered voices”
-  are not offered: ONNX Runtime is no longer made for it. For Russian the app suggests GigaAM-v4
-  full, with the text after the release, and Nemotron, with the text while you speak.
+  are not offered: ONNX Runtime is no longer made for it. For Russian the app suggests Nemotron,
+  with the text while you speak, and GigaAM-v4 full, with the text after the release.
 - The program for the command line is
   `~/Applications/kwisprx.app/Contents/MacOS/kwisprx`.
 - To remove it: turn off “Start at sign-in”, quit it from its menu, then delete `~/Applications/kwisprx.app`
