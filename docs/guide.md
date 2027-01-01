@@ -280,7 +280,10 @@ the menu bar.
 
 The app is not signed by a known developer, so after every new build macOS takes it for another
 program. If pasting stops although kwisprx is on in the list, remove it there with “−” and allow
-it again. An app from a zip is stopped at its first start: allow it with “Open Anyway” on the same page.
+it again.
+
+**From a zip.** Unpack it, move `kwisprx.app` into an Applications folder and open it. macOS stops it the
+first time: in System Settings → Privacy & Security, press “Open Anyway” and open it again.
 
 What differs from Linux:
 

@@ -1,0 +1,109 @@
+# Builds kwisprx.app for both kinds of Mac, each on a Mac of its kind, and tries it there. The zips
+# are in the artifacts of the run. By hand from the Actions tab, or after a change of the build.
+name: Mac app
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/mac-app.yml
+      - realtime/scripts/fetch-engine.sh
+      - realtime/scripts/setup-dev-mac.sh
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, name: apple-silicon }
+          - { runner: macos-15-intel, name: intel }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      ZIP: kwisprx-mac-${{ matrix.name }}.zip
+      NEMOTRON: nemotron-3.5-asr-streaming-0.6b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          realtime/scripts/setup-dev-mac.sh --package "$PWD/$ZIP"
+
+      - name: Put the models in place
+        run: |
+          mkdir -p "$HOME/Applications" shots
+          ditto -x -k "$ZIP" "$HOME/Applications"
+          data="$HOME/Library/Application Support/kwisprx"
+          mkdir -p "$data/models" "$data/model"
+          part() { # MODEL PRINTS: url, sum and name of its first file
+            /usr/bin/python3 -I -c '
+          import json, sys
+          models = json.load(open("realtime/live-dictation/catalog.json", encoding="utf-8"))["models"]
+          model = next(m for m in models if m["id"] == sys.argv[1])
+          print(model["urls"][0], model["parts"][0]["sha256"], model["parts"][0]["name"])' "$1"
+          }
+          read -r url sum name < <(part "$NEMOTRON")
+          curl -fL --retry 3 --retry-all-errors -sS -o "$data/models/$name" "$url"
+          echo "$sum  $data/models/$name" | shasum -a 256 --check
+          if [[ $(uname -m) == arm64 ]]; then
+            read -r url _ < <(part gigaam-v4)
+            curl -fL --retry 3 --retry-all-errors -sS -o gigaam.zip "$url"
+            unzip -q -j gigaam.zip -d "$data/model"
+            rm gigaam.zip
+          fi
+
+      - name: Recognize speech at the speed of speech
+        run: |
+          app=$HOME/Applications/kwisprx.app/Contents/MacOS/kwisprx
+          try() { # MODEL LANGUAGE VOICE SENTENCE WORD
+            echo "language = \"$2\"" >"$2.toml"
+            say -v "$3" -o "$2.aiff" "$4"
+            afconvert -f WAVE -d LEI16@16000 -c 1 "$2.aiff" "$2.wav"
+            echo "== $1, $2"
+            "$app" --config "$2.toml" --model "$1" --wav "$2.wav" 2>&1 | tee out.txt
+            grep -qi "$5" out.txt
+          }
+          english="The weather is good today, and we are going to walk along the river."
+          russian="Сегодня хорошая погода, и мы пойдём гулять вдоль реки."
+          try "$NEMOTRON" en Samantha "$english" weather
+          try "$NEMOTRON" ru Milena "$russian" погода
+          if [[ $(uname -m) == arm64 ]]; then
+            try gigaam-v4 ru Milena "$russian" погода
+          fi
+
+      - name: Open the app
+        run: |
+          app=$HOME/Applications/kwisprx.app
+          open --stdout app.log --stderr app.log "$app"
+          sleep 20
+          screencapture -x shots/screen.png || true
+          cat app.log
+          ps -axo pid,etime,args | grep '[k]wisprx'
+          ps -axo args | grep "[k]wisprx.app/Contents/MacOS/kwisprx$" >/dev/null
+          "$app/Contents/MacOS/kwisprx" ctl quit
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ env.ZIP }}
+          archive: false
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: tried-${{ matrix.name }}
+          path: |
+            shots
+            app.log

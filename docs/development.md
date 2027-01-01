@@ -51,6 +51,10 @@ TRANSCRIBE_DIR=$PWD/target/ready-engine cargo +1.100.1 test --locked --features 
 
 A program run from a terminal uses the permissions of the terminal, not its own.
 
+The workflow [“Mac app”](../.github/workflows/mac-app.yml) builds the zips for Apple silicon and for Intel on
+Macs of GitHub. It recognizes synthetic speech with each and opens the app before it gives the zip out as
+an artifact of the run. Start it from the Actions tab; a change of the build starts it too.
+
 ## Models
 
 [`catalog.json`](../realtime/live-dictation/catalog.json) pins every model by revision, size and SHA-256.
